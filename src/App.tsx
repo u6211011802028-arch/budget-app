@@ -2,11 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { User } from 'firebase/auth';
 import {
   Calendar,
+  ChevronDown,
+  CreditCard,
   FileSpreadsheet,
+  LayoutDashboard,
+  ListChecks,
   LogOut,
+  MoreVertical,
   Plus,
   RefreshCw,
   RotateCcw,
+  TrendingUp,
   UploadCloud,
 } from 'lucide-react';
 import {
@@ -30,6 +36,8 @@ import {
   findMatchingCreditCardId,
   fmt,
   fmtCompact,
+  getMonthExpenses,
+  getMonthIncome,
   isBlueCardExpenseName,
   isFuelExpenseInput,
   resolveBlueCardTargetMonth,
@@ -244,9 +252,55 @@ function getBlueCardLimitWarningText(nextState: BudgetState): string {
   return '';
 }
 
+function syncManualActualRemainingWithNetChange(
+  prev: BudgetState,
+  next: BudgetState
+): BudgetState {
+  let updatedIncomes: BudgetState['incomes'] | null = null;
+
+  next.months.forEach((mon) => {
+    const prevIncRaw = prev.incomes[mon];
+    const nextIncRaw = next.incomes[mon];
+    if (!prevIncRaw || !nextIncRaw) return;
+    if (
+      typeof nextIncRaw.manualActualRemaining !== 'number' ||
+      !Number.isFinite(nextIncRaw.manualActualRemaining)
+    ) {
+      return;
+    }
+
+    const prevNet =
+      getMonthIncome(prev, mon).total -
+      getMonthExpenses(prev, mon, { includeCarryOver: true }).reduce(
+        (sum, e) => sum + e.amount,
+        0
+      );
+    const nextNet =
+      getMonthIncome(next, mon).total -
+      getMonthExpenses(next, mon, { includeCarryOver: true }).reduce(
+        (sum, e) => sum + e.amount,
+        0
+      );
+
+    const delta = Math.round((nextNet - prevNet) * 100) / 100;
+    if (Math.abs(delta) < 0.005) return;
+
+    if (!updatedIncomes) {
+      updatedIncomes = { ...next.incomes };
+    }
+    updatedIncomes[mon] = {
+      ...nextIncRaw,
+      manualActualRemaining:
+        Math.round((nextIncRaw.manualActualRemaining + delta) * 100) / 100,
+    };
+  });
+
+  return updatedIncomes ? { ...next, incomes: updatedIncomes } : next;
+}
+
 type ConfirmAction =
   | { type: 'reset' }
-  | { type: 'delete-expense'; id: number; name: string }
+  | { type: 'delete-expense'; id: number; name: string; sourceMonth?: string }
   | { type: 'create-sheet' }
   | { type: 'push-to-sheet' }
   | null;
@@ -280,6 +334,31 @@ export default function App() {
     name: string;
     amount: number;
   } | null>(null);
+  const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isToolsMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        toolsMenuRef.current &&
+        !toolsMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsToolsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isToolsMenuOpen]);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
   const [isConfirmLoading, setIsConfirmLoading] = useState(false);
 
@@ -981,6 +1060,17 @@ export default function App() {
     setState((prev) => ({ ...prev, targetPercentages }));
   };
 
+  const setBudgetWithManualSync = useCallback(
+    (updater: (prev: BudgetState) => BudgetState) => {
+      setState((prev) => {
+        const next = updater(prev);
+        if (next === prev) return prev;
+        return syncManualActualRemainingWithNetChange(prev, next);
+      });
+    },
+    []
+  );
+
   const handleUpdateCreditCards = (
     creditCards: CreditCardConfig[],
     monthlyPaymentUpdates?: {
@@ -997,7 +1087,7 @@ export default function App() {
       itemName: string;
     }[]
   ) => {
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const resolvedCards = resolveCreditCards(creditCards);
       const hasMonthly =
         Array.isArray(monthlyPaymentUpdates) && monthlyPaymentUpdates.length > 0;
@@ -1121,14 +1211,22 @@ export default function App() {
     });
   };
 
-  const handleTransferFuelToBlueCard = (expenseId: number) => {
-    const m = state.activeMonth;
+  const handleTransferFuelToBlueCard = (
+    expenseId: number,
+    sourceMonth?: string
+  ) => {
+    const activeM = state.activeMonth;
+    const srcM = sourceMonth || activeM;
     const targetExp = state.expenses.find((e) => e.id === expenseId);
     if (!targetExp) return;
-    const fuelAmt = Number(targetExp.amounts?.[m]) || 0;
+    const fuelAmt = Number(targetExp.amounts?.[srcM]) || 0;
     if (fuelAmt <= 0) return;
 
-    const preview = resolveBlueCardTargetMonth(state.expenses, state.months, m);
+    const preview = resolveBlueCardTargetMonth(
+      state.expenses,
+      state.months,
+      activeM
+    );
     const bcName = preview.blueCardItem?.name || 'บัตรบรูการ์ด';
     const prevBcAmt =
       Number(preview.blueCardItem?.amounts?.[preview.targetMonth]) || 0;
@@ -1137,28 +1235,37 @@ export default function App() {
       .map((item) =>
         item.id !== expenseId
           ? item
-          : { ...item, amounts: { ...item.amounts, [m]: 0 } }
+          : { ...item, amounts: { ...item.amounts, [srcM]: 0 } }
       )
       .filter((item) =>
         Object.values(item.amounts || {}).some((v) => (Number(v) || 0) > 0)
       );
     const limitWarning = getBlueCardLimitWarningText(
-      applyBlueCardFuelRouting(state, [m], fuelAmt, previewClean)
+      applyBlueCardFuelRouting(state, [activeM], fuelAmt, previewClean)
     );
 
-    setState((prev) => {
-      const activeM = prev.activeMonth;
+    setBudgetWithManualSync((prev) => {
+      const curActiveM = prev.activeMonth;
+      const curSrcM = sourceMonth || curActiveM;
       const exp = prev.expenses.find((e) => e.id === expenseId);
       if (!exp) return prev;
-      const amt = Number(exp.amounts?.[activeM]) || 0;
+      const amt = Number(exp.amounts?.[curSrcM]) || 0;
       if (amt <= 0) return prev;
 
       const cleanedExpenses = prev.expenses
         .map((item) => {
           if (item.id !== expenseId) return item;
+          const nextSettled = item.settledInMonth
+            ? { ...item.settledInMonth }
+            : undefined;
+          if (nextSettled) delete nextSettled[curSrcM];
           return {
             ...item,
-            amounts: { ...item.amounts, [activeM]: 0 },
+            amounts: { ...item.amounts, [curSrcM]: 0 },
+            settledInMonth:
+              nextSettled && Object.keys(nextSettled).length > 0
+                ? nextSettled
+                : undefined,
           };
         })
         .filter((item) =>
@@ -1167,7 +1274,7 @@ export default function App() {
 
       return applyBlueCardFuelRouting(
         prev,
-        [activeM],
+        [curActiveM],
         amt,
         cleanedExpenses
       );
@@ -1175,14 +1282,14 @@ export default function App() {
 
     setSyncBannerMsg(
       (preview.isDeferredToNextMonth
-        ? `ตัดยอดค่าน้ำมัน ฿${fmt(fuelAmt)} เข้า "${bcName}" เดือน ${preview.targetMonth} แล้ว (เนื่องจากเดือน ${m} ชำระแล้ว) · ยอดรวม ฿${fmt(prevBcAmt + fuelAmt)}`
+        ? `ตัดยอดค่าน้ำมัน ฿${fmt(fuelAmt)} เข้า "${bcName}" เดือน ${preview.targetMonth} แล้ว (เนื่องจากเดือน ${activeM} ชำระแล้ว) · ยอดรวม ฿${fmt(prevBcAmt + fuelAmt)}`
         : `ตัดยอดค่าน้ำมัน ฿${fmt(fuelAmt)} เข้า "${bcName}" เดือน ${preview.targetMonth} แล้ว · ยอดรวม ฿${fmt(prevBcAmt + fuelAmt)}`) +
         limitWarning
     );
   };
 
-  const handleTogglePaid = (expenseId: number) => {
-    const m = state.activeMonth;
+  const handleTogglePaid = (expenseId: number, sourceMonth?: string) => {
+    const m = sourceMonth || state.activeMonth;
     const targetExp = state.expenses.find((e) => e.id === expenseId);
     const wasPaid = !!(targetExp?.paid?.[m]);
     const fuelAmt = Number(targetExp?.amounts?.[m]) || 0;
@@ -1196,16 +1303,17 @@ export default function App() {
         targetExp.subCategory
       )
     ) {
-      handleTransferFuelToBlueCard(expenseId);
+      handleTransferFuelToBlueCard(expenseId, m);
       return;
     }
 
     setState((prev) => {
       const activeM = prev.activeMonth;
+      const targetM = sourceMonth || activeM;
       const exp = prev.expenses.find((e) => e.id === expenseId);
-      const prevPaid = !!(exp?.paid?.[activeM]);
+      const prevPaid = !!(exp?.paid?.[targetM]);
       const nextPaid = !prevPaid;
-      const amt = Number(exp?.amounts?.[activeM]) || 0;
+      const amt = Number(exp?.amounts?.[targetM]) || 0;
 
       const resolvedCards = resolveCreditCards(prev.creditCards);
       const matchedCardId = exp
@@ -1223,32 +1331,32 @@ export default function App() {
                 const paidMonthsList = inst.paidScheduleMonths || [];
                 const instWindow = buildFutureMonthSequence(
                   prev.months,
-                  inst.startMonth || activeM,
+                  inst.startMonth || targetM,
                   inst.totalMonths + 4
                 )
                   .slice(0, inst.totalMonths)
                   .map((entry) => entry.month);
                 const isActiveInMonth =
-                  !inst.startMonth || instWindow.includes(activeM);
+                  !inst.startMonth || instWindow.includes(targetM);
 
                 if (nextPaid) {
                   if (
                     isActiveInMonth &&
-                    !paidMonthsList.includes(activeM) &&
+                    !paidMonthsList.includes(targetM) &&
                     inst.paidMonths < inst.totalMonths
                   ) {
                     return {
                       ...inst,
                       paidMonths: Math.min(inst.totalMonths, inst.paidMonths + 1),
-                      paidScheduleMonths: [...paidMonthsList, activeM],
+                      paidScheduleMonths: [...paidMonthsList, targetM],
                     };
                   }
-                } else if (paidMonthsList.includes(activeM)) {
+                } else if (paidMonthsList.includes(targetM)) {
                   return {
                     ...inst,
                     paidMonths: Math.max(0, inst.paidMonths - 1),
                     paidScheduleMonths: paidMonthsList.filter(
-                      (mon) => mon !== activeM
+                      (mon) => mon !== targetM
                     ),
                   };
                 }
@@ -1288,14 +1396,25 @@ export default function App() {
       return {
         ...prev,
         creditCards: nextCards,
-        expenses: prev.expenses.map((item) =>
-          item.id === expenseId
-            ? {
-                ...item,
-                paid: { ...item.paid, [activeM]: nextPaid },
-              }
-            : item
-        ),
+        expenses: prev.expenses.map((item) => {
+          if (item.id !== expenseId) return item;
+          const nextSettled = { ...(item.settledInMonth || {}) };
+          if (sourceMonth && sourceMonth !== activeM) {
+            if (nextPaid) {
+              nextSettled[sourceMonth] = activeM;
+            } else {
+              delete nextSettled[sourceMonth];
+            }
+          } else if (!nextPaid && nextSettled[targetM]) {
+            delete nextSettled[targetM];
+          }
+          return {
+            ...item,
+            paid: { ...item.paid, [targetM]: nextPaid },
+            settledInMonth:
+              Object.keys(nextSettled).length > 0 ? nextSettled : undefined,
+          };
+        }),
       };
     });
   };
@@ -1305,7 +1424,7 @@ export default function App() {
     salary29: number,
     side: number
   ) => {
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
       const existing = prev.incomes[m] || {
         salary: 0,
@@ -1357,7 +1476,7 @@ export default function App() {
   ) => {
     const cleanSso = Math.max(0, Number(socialSecurity) || 0);
     const cleanPvd = Math.max(0, Number(providentFund) || 0);
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
       const startIdx = prev.months.indexOf(m);
       const nextIncomes = { ...prev.incomes };
@@ -1390,7 +1509,7 @@ export default function App() {
   };
 
   const handleDeleteExtraIncome = (index: number) => {
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
       const existing = prev.incomes[m];
       if (!existing) return prev;
@@ -1540,11 +1659,13 @@ export default function App() {
     recurringEndMonth: string;
     recurringMonths: number;
     transferToBlueCard?: boolean;
+    targetMonth?: string;
   }) => {
     if (data.transferToBlueCard) {
       const baseMon = data.applyFutureMonths
         ? data.recurringStartMonth || state.activeMonth
         : state.activeMonth;
+      const srcMonth = data.targetMonth || state.activeMonth;
       const preview = resolveBlueCardTargetMonth(
         state.expenses,
         state.months,
@@ -1557,7 +1678,7 @@ export default function App() {
         state.months,
         data.applyFutureMonths
           ? data.recurringStartMonth || state.activeMonth
-          : state.activeMonth,
+          : srcMonth,
         Math.max(36, (data.recurringMonths || 12) + 6)
       );
       const previewEndIdx = data.recurringEndMonth
@@ -1567,7 +1688,7 @@ export default function App() {
         ? previewEndIdx >= 0
           ? previewSeq.slice(0, previewEndIdx + 1).map((i) => i.month)
           : previewSeq.filter((i) => i.isExisting).map((i) => i.month)
-        : [state.activeMonth];
+        : [srcMonth];
       const previewClean = state.expenses
         .map((exp) => {
           if (exp.id !== data.id) return exp;
@@ -1581,12 +1702,18 @@ export default function App() {
           Object.values(exp.amounts || {}).some((v) => (Number(v) || 0) > 0)
         );
       const limitWarning = getBlueCardLimitWarningText(
-        applyBlueCardFuelRouting(state, previewMonths, data.amount, previewClean)
+        applyBlueCardFuelRouting(
+          state,
+          data.applyFutureMonths ? previewMonths : [state.activeMonth],
+          data.amount,
+          previewClean
+        )
       );
 
-      setState((prev) => {
-        const m = prev.activeMonth;
-        const startMonth = data.recurringStartMonth || m;
+      setBudgetWithManualSync((prev) => {
+        const activeM = prev.activeMonth;
+        const curSrcM = data.targetMonth || activeM;
+        const startMonth = data.recurringStartMonth || activeM;
         const futureSeq = buildFutureMonthSequence(
           prev.months,
           startMonth,
@@ -1596,19 +1723,22 @@ export default function App() {
           ? futureSeq.findIndex((item) => item.month === data.recurringEndMonth)
           : -1;
 
-        const targetChargeMonths = data.applyFutureMonths
+        const monthsToZero = data.applyFutureMonths
           ? endIdxInSeq >= 0
             ? futureSeq.slice(0, endIdxInSeq + 1).map((i) => i.month)
             : futureSeq
                 .filter((i) => i.isExisting)
                 .map((i) => i.month)
-          : [m];
+          : [curSrcM];
+        const targetChargeMonths = data.applyFutureMonths
+          ? monthsToZero
+          : [activeM];
 
         const cleanedExpenses = prev.expenses
           .map((exp) => {
             if (exp.id !== data.id) return exp;
             const nextAmounts = { ...exp.amounts };
-            targetChargeMonths.forEach((mon) => {
+            monthsToZero.forEach((mon) => {
               nextAmounts[mon] = 0;
             });
             return { ...exp, amounts: nextAmounts };
@@ -1634,10 +1764,11 @@ export default function App() {
       return;
     }
 
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
-      const startMonth = data.recurringStartMonth || m;
-      const activeIdx = prev.months.indexOf(m);
+      const editMon = data.targetMonth || m;
+      const startMonth = data.recurringStartMonth || editMon;
+      const activeIdx = prev.months.indexOf(editMon);
       const startIdxInPrev = prev.months.indexOf(startMonth);
       const rangeStartIdx =
         activeIdx >= 0 && startIdxInPrev >= 0
@@ -1680,7 +1811,17 @@ export default function App() {
             });
           }
         } else {
-          nextAmounts[m] = data.amount;
+          nextAmounts[editMon] = data.amount;
+        }
+        const nextSettled = { ...(exp.settledInMonth || {}) };
+        if (data.targetMonth && data.targetMonth !== m) {
+          if (data.paid) {
+            nextSettled[editMon] = m;
+          } else {
+            delete nextSettled[editMon];
+          }
+        } else if (!data.paid && nextSettled[editMon]) {
+          delete nextSettled[editMon];
         }
         return {
           ...exp,
@@ -1692,7 +1833,9 @@ export default function App() {
               ? data.subCategory
               : undefined,
           amounts: nextAmounts,
-          paid: { ...exp.paid, [m]: data.paid },
+          paid: { ...exp.paid, [editMon]: data.paid },
+          settledInMonth:
+            Object.keys(nextSettled).length > 0 ? nextSettled : undefined,
           recurringEndMonth: data.applyFutureMonths
             ? data.recurringEndMonth || undefined
             : exp.recurringEndMonth,
@@ -1723,8 +1866,34 @@ export default function App() {
     });
   };
 
+  const handleQuickUpdateExpenseAmount = (
+    expenseId: number,
+    amount: number,
+    sourceMonth?: string
+  ) => {
+    const cleanAmt = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
+    setBudgetWithManualSync((prev) => {
+      const m = sourceMonth || prev.activeMonth;
+      const updatedExpenses = prev.expenses.map((exp) =>
+        exp.id === expenseId
+          ? {
+              ...exp,
+              amounts: {
+                ...exp.amounts,
+                [m]: cleanAmt,
+              },
+            }
+          : exp
+      );
+      return {
+        ...prev,
+        expenses: updatedExpenses,
+      };
+    });
+  };
+
   const handleEditExtraIncome = (index: number, name: string, amount: number) => {
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
       const existing = prev.incomes[m];
       if (!existing) return prev;
@@ -1785,7 +1954,7 @@ export default function App() {
         applyBlueCardFuelRouting(state, previewMonths, data.amount, state.expenses)
       );
 
-      setState((prev) => {
+      setBudgetWithManualSync((prev) => {
         const startMonth = data.recurring
           ? data.recurringStartMonth || prev.activeMonth
           : prev.activeMonth;
@@ -1823,7 +1992,7 @@ export default function App() {
       return;
     }
 
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const startMonth = data.recurring
         ? data.recurringStartMonth || prev.activeMonth
         : prev.activeMonth;
@@ -1913,7 +2082,7 @@ export default function App() {
     amount: number;
     type: 'extra' | 'side' | 'salary' | 'salary29';
   }) => {
-    setState((prev) => {
+    setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
       const existing = prev.incomes[m] || {
         salary: 0,
@@ -2011,16 +2180,26 @@ export default function App() {
     }
 
     if (confirmAction.type === 'delete-expense') {
-      const { id } = confirmAction;
-      setState((prev) => {
-        const m = prev.activeMonth;
+      const { id, sourceMonth } = confirmAction;
+      setBudgetWithManualSync((prev) => {
+        const m = sourceMonth || prev.activeMonth;
         const target = prev.expenses.find((exp) => exp.id === id);
         const nextExpenses = prev.expenses
-          .map((exp) =>
-            exp.id === id
-              ? { ...exp, amounts: { ...exp.amounts, [m]: 0 } }
-              : exp
-          )
+          .map((exp) => {
+            if (exp.id !== id) return exp;
+            const nextSettled = exp.settledInMonth
+              ? { ...exp.settledInMonth }
+              : undefined;
+            if (nextSettled) delete nextSettled[m];
+            return {
+              ...exp,
+              amounts: { ...exp.amounts, [m]: 0 },
+              settledInMonth:
+                nextSettled && Object.keys(nextSettled).length > 0
+                  ? nextSettled
+                  : undefined,
+            };
+          })
           .filter((exp) =>
             Object.values(exp.amounts || {}).some((v) => (Number(v) || 0) > 0)
           );
@@ -2169,9 +2348,15 @@ export default function App() {
       };
     }
     if (confirmAction.type === 'delete-expense') {
+      const targetMon = confirmAction.sourceMonth || state.activeMonth;
+      const isCarry =
+        confirmAction.sourceMonth &&
+        confirmAction.sourceMonth !== state.activeMonth;
       return {
-        title: 'ลบรายการค่าใช้จ่าย',
-        message: `ต้องการลบรายการ "${confirmAction.name}" ออกจากเดือน ${state.activeMonth} ใช่หรือไม่?`,
+        title: isCarry ? 'ลบรายการค้างจ่าย' : 'ลบรายการค่าใช้จ่าย',
+        message: isCarry
+          ? `ต้องการลบรายการค้างจ่าย "${confirmAction.name}" (จากเดือน ${targetMon}) ใช่หรือไม่?`
+          : `ต้องการลบรายการ "${confirmAction.name}" ออกจากเดือน ${targetMon} ใช่หรือไม่?`,
         confirmLabel: 'ลบรายการ',
         variant: 'danger' as const,
       };
@@ -2215,8 +2400,8 @@ export default function App() {
             วางแผนการเงิน
           </span>
 
-          {/* Zone 2: Concise Navigation Tabs */}
-          <nav className="flex items-center gap-5 overflow-x-auto h-full">
+          {/* Zone 2: Concise Navigation Tabs (Desktop/Tablet) */}
+          <nav className="hidden sm:flex items-center gap-5 overflow-x-auto h-full">
             <button
               type="button"
               onClick={() => handleTabChange('dashboard')}
@@ -2294,10 +2479,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* Workspace Toolbar (Google Sheets Sync + Month Controls) */}
+      {/* Streamlined Workspace Toolbar (Month + Quick Add + Unified Sync Popover) */}
       <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          {/* Month & Quick Add Controls */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Month & Quick Add Controls */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5">
               <Calendar className="w-4 h-4 text-[#006A63]" />
@@ -2318,7 +2503,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsAddMonthModalOpen(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-heading font-medium text-slate-700 whitespace-nowrap transition"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-heading font-medium text-slate-700 whitespace-nowrap transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>เพิ่มเดือน</span>
@@ -2327,7 +2512,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsIncomeModalOpen(true)}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-heading font-semibold whitespace-nowrap transition"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-heading font-semibold whitespace-nowrap transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>รายรับ</span>
@@ -2336,40 +2521,29 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsExpenseModalOpen(true)}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-heading font-semibold whitespace-nowrap transition"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-heading font-semibold whitespace-nowrap transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>รายจ่าย</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setConfirmAction({ type: 'reset' })}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-heading text-slate-500 hover:text-slate-800 hover:bg-slate-100 whitespace-nowrap transition"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>รีเซ็ต</span>
-            </button>
           </div>
 
-          {/* Google Sheets Export Controls */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right: Unified Google Sheets Sync & Tools Popover */}
+          <div className="flex flex-wrap items-center gap-2 relative" ref={toolsMenuRef}>
             {needsAuth ? (
-              <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600">
-                {savedSheetPref ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                {savedSheetPref && (
                   <span className="inline-flex items-center gap-1.5 text-slate-700 font-heading">
                     <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
-                    <span className="max-w-[200px] truncate">
-                      ไฟล์ที่ผูกไว้: {savedSheetPref.spreadsheetTitle || 'Google Sheets'}
+                    <span className="max-w-[160px] truncate">
+                      {savedSheetPref.spreadsheetTitle || 'Google Sheets'}
                     </span>
                     {savedSheetPref.lastSyncedAt && (
-                      <span className="text-slate-500 font-sans whitespace-nowrap">
+                      <span className="hidden md:inline text-slate-500 font-sans whitespace-nowrap">
                         · บันทึกล่าสุด {savedSheetPref.lastSyncedAt}
                       </span>
                     )}
                   </span>
-                ) : (
-                  <span>เชื่อมต่อ Google Sheets เพื่อบันทึกข้อมูลลงไฟล์ของคุณ</span>
                 )}
                 <GoogleSignInButton
                   onClick={handleLogin}
@@ -2382,133 +2556,203 @@ export default function App() {
                       : 'เชื่อมต่อ Google'
                   }
                 />
+                <button
+                  type="button"
+                  onClick={() => setIsToolsMenuOpen((o) => !o)}
+                  aria-label="เมนูเพิ่มเติม"
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
               </div>
             ) : !sheetConn ? (
-              savedSheetPref ? (
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {savedSheetPref ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        reconnectAttemptedIdRef.current = savedSheetPref.spreadsheetId;
+                        void connectToSpreadsheet(
+                          savedSheetPref.spreadsheetId,
+                          savedSheetPref.selectedSheetTitle,
+                          {
+                            autoRefreshOverride: savedSheetPref.autoRefreshSec,
+                            pullFromSheet: !hasDirtyLocalEdits(),
+                            isNewFile: false,
+                          }
+                        );
+                      }}
+                      disabled={isSyncing}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                      />
+                      <span>
+                        {isSyncing
+                          ? 'กำลังเชื่อมต่อ...'
+                          : `เชื่อมต่อ ${savedSheetPref.spreadsheetTitle || 'Sheet'}`}
+                      </span>
+                    </button>
+                    {savedSheetPref.lastSyncedAt && (
+                      <span className="hidden md:inline text-xs text-slate-500 whitespace-nowrap">
+                        บันทึกล่าสุด {savedSheetPref.lastSyncedAt}
+                      </span>
+                    )}
+                  </>
+                ) : (
                   <button
                     type="button"
                     onClick={() => setIsSheetsModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-heading font-medium text-slate-800 max-w-[200px] transition"
-                    title={`เปลี่ยนไฟล์หรือแท็บ (${savedSheetPref.spreadsheetTitle || 'Google Sheets'})`}
+                    className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
-                    <span className="truncate">
-                      {savedSheetPref.spreadsheetTitle || 'Google Sheets'}
-                    </span>
+                    <FileSpreadsheet className="w-4 h-4" />
+                    <span>เลือก / สร้าง Google Sheet</span>
                   </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsToolsMenuOpen((o) => !o)}
+                  aria-label="เมนูจัดการไฟล์และข้อมูล"
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsToolsMenuOpen((o) => !o)}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-heading text-slate-800 whitespace-nowrap transition"
+                title={`จัดการไฟล์ ${sheetConn.spreadsheetTitle} และซิงก์ข้อมูล`}
+              >
+                {isAutoSaving || isSyncing ? (
+                  <RefreshCw className="w-3.5 h-3.5 text-[#006A63] animate-spin shrink-0" />
+                ) : (
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
+                )}
+                <span className="font-semibold max-w-[140px] sm:max-w-[190px] truncate">
+                  {sheetConn.spreadsheetTitle}
+                </span>
+                <span className="hidden sm:inline text-slate-500 font-sans">
+                  ·{' '}
+                  {isAutoSaving
+                    ? 'กำลังบันทึก...'
+                    : isSyncing
+                    ? 'กำลังซิงก์...'
+                    : sheetConn.lastSyncedAt
+                    ? `ล่าสุด ${sheetConn.lastSyncedAt}`
+                    : sheetConn.autoSave ?? true
+                    ? 'บันทึกอัตโนมัติ'
+                    : 'ซิงก์พร้อมใช้'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              </button>
+            )}
 
+            {/* Dropdown Popover Menu */}
+            {isToolsMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl border border-slate-200 shadow-lg p-2 z-40 space-y-1">
+                {sheetConn && (
+                  <>
+                    <div className="px-2.5 py-2 border-b border-slate-100 mb-1">
+                      <div className="text-xs font-heading font-bold text-slate-900 truncate">
+                        {sheetConn.spreadsheetTitle}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 flex items-center justify-between gap-2">
+                        <span className="truncate">แท็บ: {sheetConn.selectedSheetTitle}</span>
+                        {sheetConn.lastSyncedAt && (
+                          <span className="whitespace-nowrap">
+                            ล่าสุด {sheetConn.lastSyncedAt}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
+                        setConfirmAction({ type: 'push-to-sheet' });
+                      }}
+                      disabled={isSyncing || isAutoSaving}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-[#E6F3F2] hover:text-[#006A63] transition disabled:opacity-50"
+                    >
+                      <UploadCloud className="w-4 h-4 text-[#006A63] shrink-0" />
+                      <span>บันทึกข้อมูลเข้า Google Sheet</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsToolsMenuOpen(false);
+                        void connectToSpreadsheet(
+                          sheetConn.spreadsheetId,
+                          sheetConn.selectedSheetTitle,
+                          { pullFromSheet: true }
+                        );
+                      }}
+                      disabled={isSyncing || isAutoSaving}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-slate-100 transition disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-4 h-4 text-slate-600 shrink-0 ${
+                          isSyncing ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>ดึงข้อมูลล่าสุดจาก Sheet</span>
+                    </button>
+
+                    <label className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-heading text-slate-700 hover:bg-slate-50 cursor-pointer">
+                      <span>บันทึกอัตโนมัติเมื่อแก้ไข</span>
+                      <input
+                        type="checkbox"
+                        checked={sheetConn.autoSave ?? true}
+                        onChange={(e) => {
+                          const enabled = e.target.checked;
+                          setSheetConn((prev) =>
+                            prev ? { ...prev, autoSave: enabled } : prev
+                          );
+                        }}
+                        className="w-3.5 h-3.5 accent-[#006A63] rounded"
+                      />
+                    </label>
+                  </>
+                )}
+
+                {!needsAuth && (
                   <button
                     type="button"
                     onClick={() => {
-                      reconnectAttemptedIdRef.current = savedSheetPref.spreadsheetId;
-                      void connectToSpreadsheet(
-                        savedSheetPref.spreadsheetId,
-                        savedSheetPref.selectedSheetTitle,
-                        {
-                          autoRefreshOverride: savedSheetPref.autoRefreshSec,
-                          pullFromSheet: !hasDirtyLocalEdits(),
-                          isNewFile: false,
-                        }
-                      );
+                      setIsToolsMenuOpen(false);
+                      setIsSheetsModalOpen(true);
                     }}
-                    disabled={isSyncing}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition disabled:opacity-50"
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-slate-100 transition"
                   >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`}
-                    />
+                    <FileSpreadsheet className="w-4 h-4 text-[#006A63] shrink-0" />
                     <span>
-                      {isSyncing ? 'กำลังเชื่อมต่อ...' : 'เชื่อมต่อ & ดึงข้อมูล'}
+                      {sheetConn || savedSheetPref
+                        ? 'เปลี่ยนไฟล์ / แท็บ Google Sheet'
+                        : 'เลือก / สร้าง Google Sheet'}
                     </span>
                   </button>
-
-                  {savedSheetPref.lastSyncedAt && (
-                    <span className="text-xs text-slate-500 whitespace-nowrap">
-                      บันทึกล่าสุด {savedSheetPref.lastSyncedAt}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsSheetsModalOpen(true)}
-                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs sm:text-sm font-heading font-semibold whitespace-nowrap transition"
-                >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  <span>เลือก / สร้าง Google Sheet</span>
-                </button>
-              )
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsSheetsModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-heading font-medium text-slate-800 max-w-[200px] transition"
-                  title={`เปลี่ยนไฟล์หรือแท็บ (${sheetConn.spreadsheetTitle})`}
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
-                  <span className="truncate">{sheetConn.spreadsheetTitle}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setConfirmAction({ type: 'push-to-sheet' })}
-                  disabled={isSyncing || isAutoSaving}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition disabled:opacity-50"
-                >
-                  <UploadCloud className="w-3.5 h-3.5" />
-                  <span>
-                    {isSyncing || isAutoSaving
-                      ? 'กำลังบันทึก...'
-                      : 'บันทึกข้อมูลเข้า Google Sheet'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    connectToSpreadsheet(
-                      sheetConn.spreadsheetId,
-                      sheetConn.selectedSheetTitle,
-                      { pullFromSheet: true }
-                    )
-                  }
-                  disabled={isSyncing || isAutoSaving}
-                  title="ดึงข้อมูลล่าสุดจาก Google Sheet มาอัปเดตในเครื่องนี้"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-heading font-medium text-slate-700 whitespace-nowrap transition disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>ดึงข้อมูลล่าสุด</span>
-                </button>
-
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={sheetConn.autoSave ?? true}
-                    onChange={(e) => {
-                      const enabled = e.target.checked;
-                      setSheetConn((prev) =>
-                        prev ? { ...prev, autoSave: enabled } : prev
-                      );
-                    }}
-                    className="w-3.5 h-3.5 accent-[#006A63] rounded"
-                  />
-                  <span>บันทึกอัตโนมัติ</span>
-                </label>
-
-                {isAutoSaving ? (
-                  <span className="text-xs font-heading text-[#006A63] whitespace-nowrap">
-                    กำลังบันทึกอัตโนมัติ...
-                  </span>
-                ) : (
-                  sheetConn.lastSyncedAt && (
-                    <span className="text-xs text-slate-500 whitespace-nowrap">
-                      บันทึกล่าสุด {sheetConn.lastSyncedAt}
-                    </span>
-                  )
                 )}
-              </>
+
+                <div className="border-t border-slate-100 my-1" />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsToolsMenuOpen(false);
+                    setConfirmAction({ type: 'reset' });
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-rose-700 hover:bg-rose-50 transition"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>คืนค่าข้อมูลเริ่มต้น (รีเซ็ต)</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -2544,7 +2788,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-6">
         {state.activeTab === 'dashboard' && (
           <DashboardView
             state={state}
@@ -2569,9 +2813,10 @@ export default function App() {
             }
             onDeleteExtraIncome={handleDeleteExtraIncome}
             onTogglePaid={handleTogglePaid}
+            onQuickUpdateExpenseAmount={handleQuickUpdateExpenseAmount}
             onEditExpense={(item) => setEditingExpense(item)}
-            onRequestDeleteExpense={(id, name) =>
-              setConfirmAction({ type: 'delete-expense', id, name })
+            onRequestDeleteExpense={(id, name, sourceMonth) =>
+              setConfirmAction({ type: 'delete-expense', id, name, sourceMonth })
             }
             onTransferFuelToBlueCard={handleTransferFuelToBlueCard}
             onOpenIncomeModal={() => setIsIncomeModalOpen(true)}
@@ -2683,6 +2928,73 @@ export default function App() {
           if (!isConfirmLoading) setConfirmAction(null);
         }}
       />
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="เมนูหลักมือถือ"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 py-1.5 flex items-center justify-around"
+      >
+        <button
+          type="button"
+          onClick={() => handleTabChange('dashboard')}
+          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+            state.activeTab === 'dashboard'
+              ? 'text-[#006A63] font-semibold'
+              : 'text-slate-500'
+          }`}
+        >
+          <LayoutDashboard className="w-4 h-4" />
+          <span>ภาพรวม</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('transactions')}
+          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+            state.activeTab === 'transactions'
+              ? 'text-[#006A63] font-semibold'
+              : 'text-slate-500'
+          }`}
+        >
+          <ListChecks className="w-4 h-4" />
+          <span>รับ-จ่าย</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsExpenseModalOpen(true)}
+          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-heading font-bold whitespace-nowrap shadow-xs transition"
+        >
+          <Plus className="w-4 h-4" />
+          <span>จ่าย</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('cards')}
+          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+            state.activeTab === 'cards'
+              ? 'text-[#006A63] font-semibold'
+              : 'text-slate-500'
+          }`}
+        >
+          <CreditCard className="w-4 h-4" />
+          <span>บัตร 6 ใบ</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('projection')}
+          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+            state.activeTab === 'projection'
+              ? 'text-[#006A63] font-semibold'
+              : 'text-slate-500'
+          }`}
+        >
+          <TrendingUp className="w-4 h-4" />
+          <span>แนวโน้ม</span>
+        </button>
+      </nav>
     </div>
   );
 }

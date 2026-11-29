@@ -33,9 +33,10 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
 
   const isManual = manualActualRemaining !== null;
   const activeBaseRemaining = isManual ? manualActualRemaining : calculatedNet;
-  const spendableBeforeCycle = deductUnpaidBills
-    ? activeBaseRemaining - unpaidTotal
-    : activeBaseRemaining;
+  const spendableBeforeCycle =
+    isManual && deductUnpaidBills
+      ? activeBaseRemaining - unpaidTotal
+      : activeBaseRemaining;
 
   const paydayPlan = computeNextPaydayPlan(new Date(), targetCycle);
   const dailyAllowance = spendableBeforeCycle / paydayPlan.daysUntilPayday;
@@ -159,7 +160,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             {isManual ? (
               <>
                 <span className="text-[#006A63] font-heading font-medium">
-                  ใช้ยอดที่ระบุเอง · ยอดคำนวณในระบบ ฿{fmt(calculatedNet)}
+                  หัก/เพิ่มอัตโนมัติเมื่อจดรายรับ-จ่ายใหม่ · ในระบบ ฿{fmt(calculatedNet)}
                 </span>
                 {Math.abs(unrecordedDiff) >= 1 && (
                   <span className="text-slate-500">
@@ -176,7 +177,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             )}
           </div>
 
-          {unpaidTotal > 0 && (
+          {isManual && unpaidTotal > 0 && (
             <label className="pt-2 border-t border-slate-200/80 flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer">
               <input
                 type="checkbox"

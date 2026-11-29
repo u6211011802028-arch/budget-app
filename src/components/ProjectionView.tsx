@@ -51,6 +51,12 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
     }
   };
 
+  const activeCarryOverTotal = getMonthExpenses(state, state.activeMonth, {
+    includeCarryOver: true,
+  })
+    .filter((e) => e.isCarryOver)
+    .reduce((s, e) => s + e.amount, 0);
+
   return (
     <section className="space-y-6">
       {/* Multi-month Projection Table */}
@@ -62,6 +68,12 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
             </h2>
             <p className="text-xs text-slate-500">
               อัปเดตอัตโนมัติตามรายการรับ-จ่ายและเดือนที่คุณเพิ่มเข้ามา
+              {activeCarryOverTotal > 0 && (
+                <span className="text-amber-700 font-medium">
+                  {' '}
+                  (หมายเหตุ: ตารางนี้แสดงยอดตามรอบเดือนเดิมเพื่อไม่ให้นับซ้ำ · เดือน {state.activeMonth} มียอดค้างจ่ายยกมารวม ฿{fmt(activeCarryOverTotal)})
+                </span>
+              )}
             </p>
           </div>
           <button

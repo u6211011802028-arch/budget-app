@@ -1004,14 +1004,63 @@ export function computeNextPaydayPlan(
   };
 }
 
-export function getMonthExpenses(state: BudgetState, month: string): MonthExpenseView[] {
-  return state.expenses
+export function getMonthExpenses(
+  state: BudgetState,
+  month: string,
+  options?: { includeCarryOver?: boolean }
+): MonthExpenseView[] {
+  const regular: MonthExpenseView[] = state.expenses
     .map((exp) => ({
       ...exp,
       amount: Number(exp.amounts?.[month]) || 0,
       isPaid: !!(exp.paid && exp.paid[month]),
+      sourceMonth: month,
+      isCarryOver: false,
+      carryOverKey: `${exp.id}::${month}`,
     }))
     .filter((exp) => exp.amount > 0);
+
+  if (!options?.includeCarryOver) {
+    return regular;
+  }
+
+  const targetIdx = state.months.indexOf(month);
+  if (targetIdx <= 0) {
+    return regular;
+  }
+
+  const carryOvers: MonthExpenseView[] = [];
+  for (let prevIdx = 0; prevIdx < targetIdx; prevIdx++) {
+    const prevMon = state.months[prevIdx];
+    state.expenses.forEach((exp) => {
+      const prevAmt = Number(exp.amounts?.[prevMon]) || 0;
+      if (prevAmt <= 0) return;
+      const isPaidInPrev = !!(exp.paid && exp.paid[prevMon]);
+      const settledTarget = exp.settledInMonth?.[prevMon];
+
+      if (!isPaidInPrev) {
+        carryOvers.push({
+          ...exp,
+          amount: prevAmt,
+          isPaid: false,
+          sourceMonth: prevMon,
+          isCarryOver: true,
+          carryOverKey: `${exp.id}::${prevMon}`,
+        });
+      } else if (settledTarget === month) {
+        carryOvers.push({
+          ...exp,
+          amount: prevAmt,
+          isPaid: true,
+          sourceMonth: prevMon,
+          isCarryOver: true,
+          carryOverKey: `${exp.id}::${prevMon}`,
+        });
+      }
+    });
+  }
+
+  return [...carryOvers, ...regular];
 }
 
 export function suggestNextThaiMonth(months: string[]): string {

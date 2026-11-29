@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { BudgetState, ExtraIncomeItem, MonthExpenseView } from '../types/budget';
 import {
@@ -12,6 +12,68 @@ import {
 } from '../data/defaultBudget';
 import { ActualRemainingPlanner } from './ActualRemainingPlanner';
 
+interface InlineAmountInputProps {
+  value: number;
+  isPaid: boolean;
+  onCommit: (nextAmount: number) => void;
+}
+
+const InlineAmountInput: React.FC<InlineAmountInputProps> = ({
+  value,
+  isPaid,
+  onCommit,
+}) => {
+  const [draft, setDraft] = useState<string>(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    const trimmed = draft.trim();
+    if (trimmed === '') {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setDraft(String(value));
+      return;
+    }
+    const clean = Math.round(parsed * 100) / 100;
+    setDraft(String(clean));
+    if (clean !== value) {
+      onCommit(clean);
+    }
+  };
+
+  return (
+    <div className="inline-flex items-center justify-end gap-1">
+      <span className="text-xs font-num text-slate-400">฿</span>
+      <input
+        type="number"
+        step="0.01"
+        min="0"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            (e.currentTarget as HTMLInputElement).blur();
+          } else if (e.key === 'Escape') {
+            setDraft(String(value));
+            (e.currentTarget as HTMLInputElement).blur();
+          }
+        }}
+        aria-label="แก้ไขจำนวนเงิน"
+        className={`w-24 sm:w-28 text-right font-num font-semibold text-sm px-2 py-1 rounded-md border border-transparent hover:border-slate-300 focus:border-[#006A63] focus:bg-white bg-transparent focus:outline-none transition ${
+          isPaid ? 'text-[#0F766E]' : 'text-slate-900'
+        }`}
+      />
+    </div>
+  );
+};
+
 interface TransactionsViewProps {
   state: BudgetState;
   onUpdateBaseIncome: (salary: number, salary29: number, side: number) => void;
@@ -23,10 +85,19 @@ interface TransactionsViewProps {
   onUpdateManualActualRemaining: (amount: number | null) => void;
   onEditExtraIncome: (index: number, item: ExtraIncomeItem) => void;
   onDeleteExtraIncome: (index: number) => void;
-  onTogglePaid: (expenseId: number) => void;
+  onTogglePaid: (expenseId: number, sourceMonth?: string) => void;
+  onQuickUpdateExpenseAmount: (
+    expenseId: number,
+    amount: number,
+    sourceMonth?: string
+  ) => void;
   onEditExpense: (item: MonthExpenseView) => void;
-  onRequestDeleteExpense: (expenseId: number, name: string) => void;
-  onTransferFuelToBlueCard: (expenseId: number) => void;
+  onRequestDeleteExpense: (
+    expenseId: number,
+    name: string,
+    sourceMonth?: string
+  ) => void;
+  onTransferFuelToBlueCard: (expenseId: number, sourceMonth?: string) => void;
   onOpenIncomeModal: () => void;
   onOpenExpenseModal: () => void;
 }
@@ -39,6 +110,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   onEditExtraIncome,
   onDeleteExtraIncome,
   onTogglePaid,
+  onQuickUpdateExpenseAmount,
   onEditExpense,
   onRequestDeleteExpense,
   onTransferFuelToBlueCard,
@@ -52,8 +124,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   const m = state.activeMonth;
   const incData = useMemo(() => getMonthIncome(state, m), [state, m]);
-  const exps = useMemo(() => getMonthExpenses(state, m), [state, m]);
+  const exps = useMemo(
+    () => getMonthExpenses(state, m, { includeCarryOver: true }),
+    [state, m]
+  );
 
+  const carryOverExps = exps.filter((e) => e.isCarryOver);
+  const carryOverTotal = carryOverExps.reduce((s, e) => s + e.amount, 0);
   const totalExpense = exps.reduce((s, e) => s + e.amount, 0);
   const paidTotal = exps.filter((e) => e.isPaid).reduce((s, e) => s + e.amount, 0);
   const unpaidTotal = exps.filter((e) => !e.isPaid).reduce((s, e) => s + e.amount, 0);
@@ -113,6 +190,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
           <div className="text-[11px] font-num text-slate-500 mt-1">
             จ่ายแล้ว ฿{fmt(paidTotal)} · รอชำระ ฿{fmt(unpaidTotal)}
+            {carryOverTotal > 0 && (
+              <span className="block text-amber-700 font-heading font-medium mt-0.5">
+                รวมค้างจ่ายยกมา ฿{fmt(carryOverTotal)} ({carryOverExps.length} รายการ)
+              </span>
+            )}
           </div>
         </div>
 
@@ -507,47 +589,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
         </div>
 
-        {/* Summary Strip (unboxed hairline grid) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 py-3 px-4 mb-4 rounded-lg bg-slate-50 border border-slate-200">
-          <div>
-            <div className="text-xs text-slate-500 font-heading">ยอดรวมเดือนนี้</div>
-            <div className="text-base sm:text-lg font-num font-bold text-slate-900">
-              ฿{fmt(totalExpense)}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-[#0F766E] font-heading">ชำระแล้ว</div>
-            <div className="text-base sm:text-lg font-num font-bold text-[#0F766E]">
-              ฿{fmt(paidTotal)}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-amber-700 font-heading">รอชำระ</div>
-            <div className="text-base sm:text-lg font-num font-bold text-amber-700">
-              ฿{fmt(unpaidTotal)}
-            </div>
-          </div>
-          <div>
-            <div
-              className={`text-xs font-heading ${
-                netRemaining < 0 ? 'text-orange-700' : 'text-[#006A63]'
-              }`}
-            >
-              เงินเหลือใช้จริง · {m}
-            </div>
-            <div
-              className={`text-base sm:text-lg font-num font-bold ${
-                netRemaining < 0 ? 'text-orange-700' : 'text-[#006A63]'
-              }`}
-            >
-              {netRemaining < 0 ? '-฿' : '+฿'}
-              {fmt(Math.abs(netRemaining))}
-            </div>
-            <div className="text-[11px] font-num text-slate-500 mt-0.5">
-              คงเหลือในมือ (หักที่จ่ายแล้ว): {cashInHandNow < 0 ? '-฿' : '฿'}
-              {fmt(Math.abs(cashInHandNow))}
-            </div>
-          </div>
+        {/* Concise Filtered Status Line */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-3 px-1">
+          <span>
+            แสดง {filteredExps.length} จาก {exps.length} รายการ · คลิกตัวเลขในตารางเพื่อแก้ยอดเงินได้ทันที
+          </span>
+          <span className="font-num font-semibold text-slate-700">
+            รวมที่แสดง: ฿{fmt(filteredExps.reduce((s, e) => s + e.amount, 0))}
+          </span>
         </div>
 
         {/* Expense Table */}
@@ -573,26 +622,47 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               ) : (
                 filteredExps.map((item) => (
                   <tr
-                    key={item.id}
+                    key={item.carryOverKey || `${item.id}::${item.sourceMonth || m}`}
                     className={`transition ${
-                      item.isPaid ? 'bg-emerald-50/40' : 'hover:bg-slate-50'
+                      item.isPaid
+                        ? 'bg-emerald-50/40'
+                        : item.isCarryOver
+                        ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                        : 'hover:bg-slate-50'
                     }`}
                   >
                     <td className="py-2.5 px-3 text-center">
                       <input
                         type="checkbox"
                         checked={item.isPaid}
-                        onChange={() => onTogglePaid(item.id)}
+                        onChange={() => onTogglePaid(item.id, item.sourceMonth)}
                         className="w-4 h-4 accent-[#006A63] rounded cursor-pointer"
                         aria-label={`ทำเครื่องหมาย ${item.name} ว่าชำระแล้ว`}
                       />
                     </td>
-                    <td
-                      className={`py-2.5 px-3 font-medium ${
-                        item.isPaid ? 'line-through text-slate-400' : 'text-slate-900'
-                      }`}
-                    >
-                      {item.name}
+                    <td className="py-2.5 px-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`font-medium ${
+                            item.isPaid ? 'line-through text-slate-400' : 'text-slate-900'
+                          }`}
+                        >
+                          {item.name}
+                        </span>
+                        {item.isCarryOver && item.sourceMonth && (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-heading font-semibold whitespace-nowrap ${
+                              item.isPaid
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {item.isPaid
+                              ? `ค้างจ่ายจาก ${item.sourceMonth} · ชำระแล้ว`
+                              : `ค้างจ่ายจาก ${item.sourceMonth}`}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 text-xs text-slate-600 font-heading">
                       <span>{item.category}</span>
@@ -604,19 +674,27 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-slate-500 text-xs">{item.note}</td>
-                    <td
-                      className={`py-2.5 px-3 text-right font-num font-semibold ${
-                        item.isPaid ? 'text-[#0F766E]' : 'text-slate-900'
-                      }`}
-                    >
-                      ฿{fmt(item.amount)}
+                    <td className="py-2 px-3 text-right">
+                      <InlineAmountInput
+                        value={item.amount}
+                        isPaid={item.isPaid}
+                        onCommit={(nextAmt) =>
+                          onQuickUpdateExpenseAmount(
+                            item.id,
+                            nextAmt,
+                            item.sourceMonth
+                          )
+                        }
+                      />
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <div className="inline-flex items-center justify-center gap-1">
                         {isFuelExpenseInput(item.name, item.category, item.subCategory) && (
                           <button
                             type="button"
-                            onClick={() => onTransferFuelToBlueCard(item.id)}
+                            onClick={() =>
+                              onTransferFuelToBlueCard(item.id, item.sourceMonth)
+                            }
                             className="inline-flex items-center text-[11px] font-heading font-semibold text-[#006A63] hover:text-[#004D48] bg-[#E6F3F2] hover:bg-[#d3ebe9] px-2 py-1 rounded-md whitespace-nowrap transition"
                             title="ตัดยอดค่าน้ำมันนี้เข้าบัตรบรูการ์ด (หากบัตรบรูการ์ดเดือนนี้จ่ายแล้วจะยกไปเดือนถัดไป)"
                           >
@@ -634,7 +712,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onRequestDeleteExpense(item.id, item.name)}
+                          onClick={() =>
+                            onRequestDeleteExpense(
+                              item.id,
+                              item.name,
+                              item.sourceMonth
+                            )
+                          }
                           className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-rose-600 px-2 py-1 rounded-md hover:bg-rose-50 transition"
                           aria-label={`ลบ ${item.name}`}
                           title="ลบรายการ"

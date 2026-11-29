@@ -442,6 +442,7 @@ interface ParsedSettingsTab {
   targetPercentages: TargetPercentages;
   activeMonth?: string;
   recurringEndMonths: Record<string, string>;
+  settledCarryovers: Record<string, Record<string, string>>;
 }
 
 function parseSettingsTabRows(
@@ -455,10 +456,14 @@ function parseSettingsTabRows(
       : previousState.targetPercentages
   );
   const recurringEndMonths: Record<string, string> = {};
+  const settledCarryovers: Record<string, Record<string, string>> = {};
   if (!replaceMissingWithDefaults) {
     previousState.expenses.forEach((exp) => {
       if (exp.recurringEndMonth) {
         recurringEndMonths[exp.name] = exp.recurringEndMonth;
+      }
+      if (exp.settledInMonth && Object.keys(exp.settledInMonth).length > 0) {
+        settledCarryovers[`${exp.name}::${exp.category}`] = exp.settledInMonth;
       }
     });
   }
@@ -467,6 +472,7 @@ function parseSettingsTabRows(
     return {
       targetPercentages: baseTargets,
       recurringEndMonths,
+      settledCarryovers,
     };
   }
 
@@ -517,10 +523,35 @@ function parseSettingsTabRows(
     }
   }
 
+  const rawSettledMap = map.get('settled_carryovers');
+  if (rawSettledMap && rawSettledMap.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawSettledMap);
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([k, v]) => {
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            const cleanMap: Record<string, string> = {};
+            Object.entries(v as Record<string, unknown>).forEach(([src, dst]) => {
+              if (typeof dst === 'string' && dst.trim()) {
+                cleanMap[src] = dst.trim();
+              }
+            });
+            if (Object.keys(cleanMap).length > 0) {
+              settledCarryovers[k] = cleanMap;
+            }
+          }
+        });
+      }
+    } catch {
+      // Keep previous settledCarryovers if malformed
+    }
+  }
+
   return {
     targetPercentages,
     activeMonth,
     recurringEndMonths,
+    settledCarryovers,
   };
 }
 
@@ -711,9 +742,14 @@ export function parseGoogleSheetsToBudget(
   }
   res.state.expenses = res.state.expenses.map((exp) => {
     const endMon = parsedSettings.recurringEndMonths[exp.name];
-    return endMon && !exp.recurringEndMonth
-      ? { ...exp, recurringEndMonth: endMon }
-      : exp;
+    const settled =
+      parsedSettings.settledCarryovers[`${exp.name}::${exp.category}`] ||
+      parsedSettings.settledCarryovers[exp.name];
+    return {
+      ...exp,
+      ...(endMon && !exp.recurringEndMonth ? { recurringEndMonth: endMon } : {}),
+      ...(settled ? { settledInMonth: settled } : {}),
+    };
   });
   return res;
 }
@@ -1331,9 +1367,13 @@ export async function writeBudgetStateToTabs(
         state.targetPercentages || DEFAULT_TARGET_PERCENTAGES
       );
       const recurringEndMap: Record<string, string> = {};
+      const settledCarryoversMap: Record<string, Record<string, string>> = {};
       state.expenses.forEach((exp) => {
         if (exp.recurringEndMonth) {
           recurringEndMap[exp.name] = exp.recurringEndMonth;
+        }
+        if (exp.settledInMonth && Object.keys(exp.settledInMonth).length > 0) {
+          settledCarryoversMap[`${exp.name}::${exp.category}`] = exp.settledInMonth;
         }
       });
       const settingsHeaders = ['รหัสตั้งค่า', 'รายละเอียด', 'ค่าที่ตั้ง'];
@@ -1347,6 +1387,11 @@ export async function writeBudgetStateToTabs(
           'recurring_end_months',
           'เดือนสิ้นสุดการทำซ้ำรายรายการ (JSON)',
           JSON.stringify(recurringEndMap),
+        ],
+        [
+          'settled_carryovers',
+          'ประวัติชำระรายการค้างจ่ายข้ามเดือน (JSON)',
+          JSON.stringify(settledCarryoversMap),
         ],
       ];
       rangesToClear.push(`'ตั้งค่าระบบ'!A1:D50`);

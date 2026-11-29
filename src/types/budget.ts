@@ -36,6 +36,7 @@ export interface ExpenseItem {
   amounts: Record<string, number>;
   paid: Record<string, boolean>;
   recurringEndMonth?: string;
+  settledInMonth?: Record<string, string>;
 }
 
 export type ActiveTab = 'dashboard' | 'transactions' | 'cards' | 'projection';
@@ -95,6 +96,9 @@ export interface BudgetState {
 export interface MonthExpenseView extends ExpenseItem {
   amount: number;
   isPaid: boolean;
+  sourceMonth?: string;
+  isCarryOver?: boolean;
+  carryOverKey?: string;
 }
 
 export interface DebtPriorityItem {

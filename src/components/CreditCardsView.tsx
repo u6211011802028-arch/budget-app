@@ -755,6 +755,8 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     return 'รอระบุค่างวด';
   };
 
+  const [cardSectionTab, setCardSectionTab] = useState<'cards' | 'analytics'>('cards');
+
   return (
     <section className="space-y-6">
       {/* Summary Header Card */}
@@ -902,7 +904,36 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         </div>
       </div>
 
+      {/* Clean Section Switcher for Credit Cards */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setCardSectionTab('cards')}
+            className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+              cardSectionTab === 'cards'
+                ? 'bg-[#006A63] text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            รายการบัตร 6 ใบ & ผ่อน 0%
+          </button>
+          <button
+            type="button"
+            onClick={() => setCardSectionTab('analytics')}
+            className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+              cardSectionTab === 'analytics'
+                ? 'bg-[#006A63] text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            เปรียบเทียบวงเงิน & ตารางปลดหนี้
+          </button>
+        </div>
+      </div>
+
       {/* 6 Credit Cards Grid */}
+      {cardSectionTab === 'cards' && (
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {cardMetrics.map((cm, idx) => {
           const { card, linkedExpense } = cm;
@@ -1346,8 +1377,10 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Payoff Comparison Chart & Priority Table */}
+      {cardSectionTab === 'analytics' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 flex flex-col">
           <div className="mb-3">
@@ -1539,6 +1572,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Add / Edit 0% Installment Modal */}
       {instModalMetric && (

@@ -47,7 +47,7 @@ import { ActualRemainingPlanner } from './ActualRemainingPlanner';
 
 interface DashboardViewProps {
   state: BudgetState;
-  onTogglePaid: (expenseId: number) => void;
+  onTogglePaid: (expenseId: number, sourceMonth?: string) => void;
   onOpenIncomeModal: () => void;
   onSwitchToTransactions: () => void;
   onSwitchToCards?: () => void;
@@ -71,6 +71,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [proportionBasis, setProportionBasis] = useState<'income' | 'expense'>('income');
   const [isEditingPct, setIsEditingPct] = useState(false);
   const [donutMode, setDonutMode] = useState<'nested' | 'main'>('nested');
+  const [analyticsTab, setAnalyticsTab] = useState<'overview' | 'budget' | 'cards'>('overview');
 
   const targets = useMemo(
     () => resolveTargetPercentages(state.targetPercentages),
@@ -134,7 +135,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const m = state.activeMonth;
   const incData = useMemo(() => getMonthIncome(state, m), [state, m]);
-  const exps = useMemo(() => getMonthExpenses(state, m), [state, m]);
+  const exps = useMemo(
+    () => getMonthExpenses(state, m, { includeCarryOver: true }),
+    [state, m]
+  );
+
+  const carryOverExps = useMemo(
+    () => exps.filter((e) => e.isCarryOver),
+    [exps]
+  );
+  const carryOverTotal = useMemo(
+    () => carryOverExps.reduce((sum, e) => sum + e.amount, 0),
+    [carryOverExps]
+  );
 
   const totalExpense = useMemo(
     () => exps.reduce((sum, e) => sum + e.amount, 0),
@@ -361,7 +374,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const monthlyTrendData = useMemo(() => {
     return state.months.map((mon) => {
       const inc = getMonthIncome(state, mon).total;
-      const exp = getMonthExpenses(state, mon).reduce((s, e) => s + e.amount, 0);
+      const exp = getMonthExpenses(state, mon, {
+        includeCarryOver: mon === m,
+      }).reduce((s, e) => s + e.amount, 0);
       return {
         month: mon,
         รายรับ: Number(inc.toFixed(2)),
@@ -369,7 +384,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         กระแสเงินสดสุทธิ: Number((inc - exp).toFixed(2)),
       };
     });
-  }, [state]);
+  }, [state, m]);
 
   // Monthly Net Summary & Previous-Month Comparison
   const monthlyNetComparison = useMemo(() => {
@@ -630,7 +645,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ฿{fmt(totalExpense)}
           </div>
           <div className="text-xs text-slate-500 mt-2">
-            สัดส่วนเทียบกับรายรับทั้งหมดในเดือนนี้
+            {carryOverTotal > 0 ? (
+              <span className="text-amber-700 font-medium">
+                รวมค้างจ่ายยกมา ฿{fmt(carryOverTotal)} ({carryOverExps.length} รายการ)
+              </span>
+            ) : (
+              <span>สัดส่วนเทียบกับรายรับทั้งหมดในเดือนนี้</span>
+            )}
           </div>
         </div>
 
@@ -717,397 +738,152 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onUpdateManualActualRemaining={onUpdateManualActualRemaining}
       />
 
-      {/* Monthly Net Summary & Current vs Previous Month Comparison Card */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-              สรุปเงินเหลือใช้จริงรายเดือนและเปรียบเทียบเดือนก่อนหน้า
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {monthlyNetComparison.prev
-                ? `เปรียบเทียบเงินเหลือใช้จริง (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} กับ ${monthlyNetComparison.prev.month}`
-                : `เงินเหลือใช้จริง (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} และภาพรวมทุกเดือนในแผน`}
-            </p>
-          </div>
-          {monthlyNetComparison.prev && monthlyNetComparison.netDiff !== null && (
-            <div
-              className={`inline-flex items-center gap-1.5 text-xs font-heading font-semibold self-start sm:self-auto ${
-                monthlyNetComparison.netDiff > 0
-                  ? 'text-[#0F766E]'
-                  : monthlyNetComparison.netDiff < 0
-                  ? 'text-orange-700'
-                  : 'text-slate-600'
-              }`}
-            >
-              {monthlyNetComparison.netDiff > 0 ? (
-                <TrendingUp className="w-4 h-4 shrink-0" />
-              ) : monthlyNetComparison.netDiff < 0 ? (
-                <TrendingDown className="w-4 h-4 shrink-0" />
-              ) : null}
-              <span>
-                {monthlyNetComparison.netDiff > 0
-                  ? `เดือนนี้เหลือใช้จริงเพิ่มขึ้น +฿${fmt(monthlyNetComparison.netDiff)}`
-                  : monthlyNetComparison.netDiff < 0
-                  ? `เดือนนี้เหลือใช้จริงลดลง -฿${fmt(Math.abs(monthlyNetComparison.netDiff))}`
-                  : 'เงินเหลือใช้จริงเท่ากับเดือนก่อนหน้า'}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* 3-Column Comparison: Current Month | Previous Month | Difference */}
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
-          {/* Current Month */}
-          <div className="p-4 bg-[#E6F3F2]/40">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-heading font-semibold text-[#006A63]">
-                เงินเหลือใช้จริง · {monthlyNetComparison.curr.month}
-              </span>
-              <span className="text-[11px] font-heading text-slate-500">
-                รายรับ − รายจ่าย
-              </span>
-            </div>
-            <div
-              className={`text-2xl font-num font-bold mt-1.5 ${
-                monthlyNetComparison.curr.กระแสเงินสดสุทธิ < 0
-                  ? 'text-orange-700'
-                  : 'text-[#006A63]'
-              }`}
-            >
-              {monthlyNetComparison.curr.กระแสเงินสดสุทธิ < 0 ? '-฿' : '+฿'}
-              {fmt(Math.abs(monthlyNetComparison.curr.กระแสเงินสดสุทธิ))}
-            </div>
-            <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
-              <span>รับ ฿{fmtCompact(monthlyNetComparison.curr.รายรับ)}</span>
-              <span>จ่าย ฿{fmtCompact(monthlyNetComparison.curr.รายจ่าย)}</span>
-            </div>
-            <div className="mt-1 text-[11px] font-num text-slate-500">
-              คงเหลือในมือ (หักที่จ่ายแล้ว): {cashInHandNow < 0 ? '-฿' : '฿'}
-              {fmt(Math.abs(cashInHandNow))}
-            </div>
-          </div>
-
-          {/* Previous Month */}
-          <div className="p-4 bg-slate-50/70">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-heading font-semibold text-slate-700">
-                เดือนก่อนหน้า · {monthlyNetComparison.prev?.month || 'ไม่มีข้อมูล'}
-              </span>
-              {monthlyNetComparison.prev && onSelectMonth && (
-                <button
-                  type="button"
-                  onClick={() => onSelectMonth(monthlyNetComparison.prev!.month)}
-                  className="text-[11px] font-heading text-[#006A63] hover:underline whitespace-nowrap"
-                >
-                  เปิดดูเดือนนี้
-                </button>
-              )}
-            </div>
-            {monthlyNetComparison.prev ? (
-              <>
-                <div
-                  className={`text-2xl font-num font-bold mt-1.5 ${
-                    monthlyNetComparison.prev.กระแสเงินสดสุทธิ < 0
-                      ? 'text-orange-700'
-                      : 'text-slate-900'
-                  }`}
-                >
-                  {monthlyNetComparison.prev.กระแสเงินสดสุทธิ < 0 ? '-฿' : '+฿'}
-                  {fmt(Math.abs(monthlyNetComparison.prev.กระแสเงินสดสุทธิ))}
-                </div>
-                <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
-                  <span>รับ ฿{fmtCompact(monthlyNetComparison.prev.รายรับ)}</span>
-                  <span>จ่าย ฿{fmtCompact(monthlyNetComparison.prev.รายจ่าย)}</span>
-                </div>
-              </>
-            ) : (
-              <div className="mt-2 text-xs text-slate-500 leading-relaxed">
-                เดือนนี้เป็นเดือนแรกในแผนการเงิน ลองเลือกเดือนถัดไปเพื่อดูการเปรียบเทียบกับเดือนก่อนหน้า
-              </div>
-            )}
-          </div>
-
-          {/* Delta / Comparison */}
-          <div className="p-4 bg-white">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-heading font-semibold text-slate-700">
-                ส่วนต่างเทียบเดือนก่อนหน้า
-              </span>
-              {monthlyNetComparison.netDiffPct !== null && (
-                <span
-                  className={`text-xs font-num font-semibold ${
-                    monthlyNetComparison.netDiff !== null &&
-                    monthlyNetComparison.netDiff >= 0
-                      ? 'text-[#0F766E]'
-                      : 'text-orange-700'
-                  }`}
-                >
-                  {monthlyNetComparison.netDiffPct >= 0 ? '+' : ''}
-                  {monthlyNetComparison.netDiffPct.toFixed(1)}%
+      {/* Focus Row: Proportion Audit (left) + Quick Unpaid Bills Checklist (right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Proportion Audit Strip */}
+        <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
+                  สัดส่วนรายจ่าย {formulaLabel} · {m}
+                </h2>
+                <span className="text-xs font-heading font-medium text-slate-500">
+                  ตรงเกณฑ์ {proportionAudit.matchedCount}/4 หมวด
                 </span>
-              )}
-            </div>
-            {monthlyNetComparison.prev && monthlyNetComparison.netDiff !== null ? (
-              <>
-                <div
-                  className={`text-2xl font-num font-bold mt-1.5 ${
-                    monthlyNetComparison.netDiff < 0
-                      ? 'text-orange-700'
-                      : monthlyNetComparison.netDiff > 0
-                      ? 'text-[#0F766E]'
-                      : 'text-slate-700'
-                  }`}
-                >
-                  {monthlyNetComparison.netDiff > 0
-                    ? '+฿'
-                    : monthlyNetComparison.netDiff < 0
-                    ? '-฿'
-                    : '฿'}
-                  {fmt(Math.abs(monthlyNetComparison.netDiff))}
-                </div>
-                <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
-                  <span>
-                    รับ{' '}
-                    {(monthlyNetComparison.incomeDiff || 0) >= 0 ? '+฿' : '-฿'}
-                    {fmtCompact(Math.abs(monthlyNetComparison.incomeDiff || 0))}
-                  </span>
-                  <span>
-                    จ่าย{' '}
-                    {(monthlyNetComparison.expenseDiff || 0) >= 0 ? '+฿' : '-฿'}
-                    {fmtCompact(Math.abs(monthlyNetComparison.expenseDiff || 0))}
-                  </span>
-                </div>
-              </>
-            ) : (
-              <div className="mt-2 text-xs text-slate-400">
-                ยังไม่มีฐานข้อมูลเดือนก่อนหน้าสำหรับคำนวณส่วนต่าง
               </div>
-            )}
-          </div>
-        </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                เทียบจาก{proportionBasis === 'income' ? 'รายรับรวม' : 'รายจ่ายรวม'} ฿
+                {fmt(proportionAudit.baseAmount)}
+              </p>
+            </div>
 
-        {/* All Months Net Breakdown Strip */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-heading font-semibold text-slate-700">
-              สรุปยอดสุทธิของแต่ละเดือน (คลิกเดือนเพื่อสลับดู)
-            </span>
-            <span className="font-num text-slate-500">
-              ทั้งหมด {monthlyNetComparison.monthsWithDelta.length} เดือน
-            </span>
-          </div>
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <div className="flex divide-x divide-slate-200 min-w-max">
-              {monthlyNetComparison.monthsWithDelta.map((row) => (
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
-                  key={row.month}
                   type="button"
-                  onClick={() => onSelectMonth?.(row.month)}
-                  className={`min-w-[148px] flex-1 p-3 text-left transition ${
-                    row.isCurrent
-                      ? 'bg-[#E6F3F2]/75'
-                      : row.isPrevious
-                      ? 'bg-slate-50/90 hover:bg-slate-100/80'
-                      : 'bg-white hover:bg-slate-50'
+                  onClick={() => setProportionBasis('income')}
+                  className={`px-2.5 py-1 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
+                    proportionBasis === 'income'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-xs font-heading font-semibold ${
-                        row.isCurrent ? 'text-[#006A63]' : 'text-slate-800'
-                      }`}
-                    >
-                      {row.month}
-                    </span>
-                    {row.isCurrent ? (
-                      <span className="text-[10px] font-heading font-semibold text-[#006A63]">
-                        ปัจจุบัน
-                      </span>
-                    ) : row.isPrevious ? (
-                      <span className="text-[10px] font-heading font-medium text-slate-500">
-                        ก่อนหน้า
-                      </span>
-                    ) : null}
-                  </div>
-                  <div
-                    className={`text-base font-num font-bold mt-1 ${
-                      row.กระแสเงินสดสุทธิ < 0 ? 'text-orange-700' : 'text-slate-900'
+                  เทียบรายรับ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProportionBasis('expense')}
+                  className={`px-2.5 py-1 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
+                    proportionBasis === 'expense'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  เทียบรายจ่าย
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsEditingPct((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-heading font-semibold rounded-lg border whitespace-nowrap transition ${
+                  isEditingPct
+                    ? 'bg-[#006A63] text-white border-[#006A63]'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>{isEditingPct ? 'ซ่อน %' : 'ปรับ %'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Inline Target Percentage Customizer */}
+          {isEditingPct && (
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-heading text-slate-600">
+                  กำหนดสัดส่วนเป้าหมาย (บันทึกลงเครื่องอัตโนมัติ)
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-num font-semibold ${
+                      targetSum === 100 ? 'text-[#0F766E]' : 'text-amber-700'
                     }`}
                   >
-                    {row.กระแสเงินสดสุทธิ < 0 ? '-฿' : '+฿'}
-                    {fmtCompact(Math.abs(row.กระแสเงินสดสุทธิ))}
-                  </div>
-                  <div className="text-[11px] font-num text-slate-500 mt-1">
-                    รับ {fmtCompact(row.รายรับ)} · จ่าย {fmtCompact(row.รายจ่าย)}
-                  </div>
-                  {row.momDiff !== null && (
-                    <div
-                      className={`text-[11px] font-num mt-0.5 ${
-                        row.momDiff > 0
-                          ? 'text-[#0F766E]'
-                          : row.momDiff < 0
-                          ? 'text-orange-700'
-                          : 'text-slate-400'
-                      }`}
-                    >
-                      {row.momDiff > 0
-                        ? `▲ +฿${fmtCompact(row.momDiff)}`
-                        : row.momDiff < 0
-                        ? `▼ -฿${fmtCompact(Math.abs(row.momDiff))}`
-                        : '• เท่าเดิม'}
-                    </div>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Proportion Audit Strip: ค่าใช้จ่ายจำเป็น · ภาระผ่อนหนี้ · เงินออม + ลงทุน · เงินใช้ส่วนตัว */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-                แถบตรวจสอบสัดส่วนรายจ่าย {formulaLabel} · {m}
-              </h2>
-              <span className="text-xs font-heading font-medium text-slate-500">
-                ตรงตามสัดส่วน {proportionAudit.matchedCount} / 4 หมวด
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              คำนวณเทียบจาก
-              {proportionBasis === 'income' ? 'รายรับรวม' : 'รายจ่ายรวม'} ฿
-              {fmt(proportionAudit.baseAmount)} (ค่าใช้จ่ายจำเป็น {targets.essential}% · ภาระผ่อนหนี้ {targets.debt}% · เงินออม + ลงทุน {targets.savings}% · เงินใช้ส่วนตัว {targets.personal}%)
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setProportionBasis('income')}
-                className={`px-3 py-1.5 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
-                  proportionBasis === 'income'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                เทียบรายรับรวม
-              </button>
-              <button
-                type="button"
-                onClick={() => setProportionBasis('expense')}
-                className={`px-3 py-1.5 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
-                  proportionBasis === 'expense'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                เทียบรายจ่ายจริง
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsEditingPct((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-heading font-semibold rounded-lg border whitespace-nowrap transition ${
-                isEditingPct
-                  ? 'bg-[#006A63] text-white border-[#006A63]'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{isEditingPct ? 'ซ่อนตัวปรับ %' : 'ปรับ % เป้าหมาย'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Inline Target Percentage Customizer */}
-        {isEditingPct && (
-          <div className="pt-4 border-t border-slate-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-heading text-slate-600">
-                กำหนดสัดส่วนเป้าหมายของแต่ละหมวดหมู่ (ปรับแก้ได้ทันทีและบันทึกลงเครื่องอัตโนมัติ)
-              </div>
-              <div className="flex items-center gap-3">
-                <span
-                  className={`inline-flex items-center gap-1 text-xs font-num font-semibold ${
-                    targetSum === 100 ? 'text-[#0F766E]' : 'text-amber-700'
-                  }`}
-                >
-                  {targetSum === 100 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    รวม {targetSum}%{targetSum !== 100 ? ' (ควรรวมให้ได้ 100%)' : ''}
-                  </span>
-                </span>
-
-                {!isDefaultFormula && (
-                  <button
-                    type="button"
-                    onClick={handleResetPercentages}
-                    className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#006A63] hover:underline whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>รีเซ็ต 40-30-20-10</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              {proportionAudit.items.map((item) => (
-                <label
-                  key={item.key}
-                  className="block bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 focus-within:border-[#006A63] transition"
-                >
-                  <span className="block text-xs font-heading font-semibold text-slate-700 mb-1">
-                    {item.name}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                      value={draftPct[item.key]}
-                      onChange={(e) => handleDraftPctChange(item.key, e.target.value)}
-                      onBlur={() => handleDraftPctBlur(item.key)}
-                      className="w-full bg-white border border-slate-300 rounded-md px-2.5 py-1 text-sm font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
-                    />
-                    <span className="text-xs font-num font-semibold text-slate-500 shrink-0">
-                      %
+                    {targetSum === 100 ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      รวม {targetSum}%{targetSum !== 100 ? ' (ควรรวม 100%)' : ''}
                     </span>
-                  </div>
-                </label>
-              ))}
+                  </span>
+
+                  {!isDefaultFormula && (
+                    <button
+                      type="button"
+                      onClick={handleResetPercentages}
+                      className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#006A63] hover:underline whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>รีเซ็ต 40-30-20-10</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {proportionAudit.items.map((item) => (
+                  <label
+                    key={item.key}
+                    className="block bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus-within:border-[#006A63] transition"
+                  >
+                    <span className="block text-[11px] font-heading font-semibold text-slate-700 mb-1 truncate">
+                      {item.title}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value={draftPct[item.key]}
+                        onChange={(e) => handleDraftPctChange(item.key, e.target.value)}
+                        onBlur={() => handleDraftPctBlur(item.key)}
+                        className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-sm font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                      />
+                      <span className="text-xs font-num font-semibold text-slate-500 shrink-0">
+                        %
+                      </span>
+                    </div>
+                  </label>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* 4-Category Color-Coded Status Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
-          {proportionAudit.items.map((item) => {
-            const st = statusStyles[item.status];
-            const StatusIcon = st.Icon;
-            const fillWidth = Math.min(
-              100,
-              item.targetPct > 0
-                ? (item.actualPct / item.targetPct) * 100
-                : item.actualAmt > 0
-                ? 100
-                : 0
-            );
+          {/* 4-Category Color-Coded Status Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {proportionAudit.items.map((item) => {
+              const st = statusStyles[item.status];
+              const StatusIcon = st.Icon;
+              const fillWidth = Math.min(
+                100,
+                item.targetPct > 0
+                  ? (item.actualPct / item.targetPct) * 100
+                  : item.actualAmt > 0
+                  ? 100
+                  : 0
+              );
 
-            return (
-              <div key={item.key} className={`p-4 flex flex-col justify-between ${st.tint}`}>
-                <div>
+              return (
+                <div
+                  key={item.key}
+                  className={`p-3.5 rounded-xl border border-slate-200 flex flex-col justify-between ${st.tint}`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-heading font-bold text-slate-900">
                       {item.title}
@@ -1121,864 +897,1018 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ? 'ปกติ'
                           : item.status === 'warning'
                           ? 'เฝ้าระวัง'
-                          : 'ไม่ตรงเกณฑ์'}
+                          : 'เกิน/ไม่ตรงเกณฑ์'}
                       </span>
                     </span>
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5 truncate">
-                    {item.subtitle}
-                  </div>
-                </div>
 
-                <div className="mt-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className={`text-xl font-num font-bold ${st.text}`}>
-                      {item.actualPct.toFixed(1)}%
-                    </span>
-                    <span className="text-xs font-num text-slate-500">
-                      เป้าหมาย {item.targetPct}%
-                    </span>
-                  </div>
-
-                  <div className="w-full h-2 bg-white/80 rounded-full overflow-hidden mt-1.5 border border-slate-200/70">
-                    <div
-                      className={`h-full ${st.bar} rounded-full transition-all duration-300`}
-                      style={{ width: `${fillWidth}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex items-center justify-between text-xs gap-2">
-                  <span className="font-num font-semibold text-slate-800">
-                    ฿{fmt(item.actualAmt)}
-                  </span>
-                  <span className={`font-heading font-medium text-right ${st.text}`}>
-                    {item.statusLabel}
-                  </span>
-                </div>
-
-                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                  <span>
-                    เป้า ฿{fmtCompact(item.targetAmt)}
-                  </span>
-                  <span className="font-num">
-                    {item.mode === 'max-cap'
-                      ? item.diff >= 0
-                        ? `เหลืองบ ฿${fmtCompact(item.diff)}`
-                        : `เกินเป้า ฿${fmtCompact(Math.abs(item.diff))}`
-                      : item.diff >= 0
-                      ? `เกินเป้า +฿${fmtCompact(item.diff)}`
-                      : `ขาดอีก ฿${fmtCompact(Math.abs(item.diff))}`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 6-Card Credit Card & Shared Pool Overview */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-[#006A63] shrink-0" />
-              <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-                ภาพรวมบัตรเครดิตและวงเงินคงเหลือ (6 ใบ)
-              </h2>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              เชื่อมโยงยอดใช้จริง ผ่อน 0% คงค้าง และวงเงินร่วมบัตร 1–3 · ประจำเดือน {m}
-            </p>
-          </div>
-          {onSwitchToCards && (
-            <button
-              type="button"
-              onClick={onSwitchToCards}
-              className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[#006A63] hover:underline self-start sm:self-auto whitespace-nowrap shrink-0"
-            >
-              <span>จัดการบัตรเครดิต</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* 4-Column Portfolio Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
-          <div className="p-3.5 sm:p-4 bg-slate-50/60">
-            <div className="text-[11px] font-heading font-medium text-slate-500">
-              วงเงินรวม (6 บัตร)
-            </div>
-            <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
-              {cardOverview.totalLimit > 0
-                ? `฿${fmt(cardOverview.totalLimit)}`
-                : 'ยังไม่ตั้งวงเงิน'}
-            </div>
-            <div className="text-[11px] font-num text-slate-500 mt-1">
-              ตั้งวงเงินแล้ว {cardOverview.configuredCount} / 6 ใบ
-            </div>
-          </div>
-
-          <div className="p-3.5 sm:p-4 bg-white">
-            <div className="text-[11px] font-heading font-medium text-slate-500">
-              ยอดใช้รวมทั้งหมด
-            </div>
-            <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
-              ฿{fmt(cardOverview.totalUsed)}
-            </div>
-            <div className="text-[11px] font-num text-slate-500 mt-1">
-              บิลรอบเดือน {m}: ฿{fmtCompact(cardOverview.monthDueTotal)}
-            </div>
-          </div>
-
-          <div className="p-3.5 sm:p-4 bg-[#E6F3F2]/40">
-            <div className="text-[11px] font-heading font-medium text-[#006A63]">
-              คงเหลือใช้ได้รวม
-            </div>
-            <div
-              className={`text-lg sm:text-xl font-num font-bold mt-1 ${
-                cardOverview.totalAvailable < 0
-                  ? 'text-rose-700'
-                  : 'text-[#006A63]'
-              }`}
-            >
-              {cardOverview.totalLimit > 0
-                ? `${cardOverview.totalAvailable < 0 ? '-฿' : '฿'}${fmt(
-                    Math.abs(cardOverview.totalAvailable)
-                  )}`
-                : '—'}
-            </div>
-            <div className="text-[11px] font-num text-slate-600 mt-1">
-              {cardOverview.sharedLimit > 0
-                ? `วงเงินร่วม 1–3 เหลือ ฿${fmtCompact(cardOverview.sharedAvailable)}`
-                : 'บัตร 1–3 ใช้วงเงินร่วมกัน'}
-            </div>
-          </div>
-
-          <div className="p-3.5 sm:p-4 bg-white">
-            <div className="text-[11px] font-heading font-medium text-slate-500">
-              ผ่อน 0% ต่อเดือน
-            </div>
-            <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
-              ฿{fmt(cardOverview.installmentsMonthlyTotal)}
-            </div>
-            <div className="text-[11px] font-num text-slate-500 mt-1">
-              {cardOverview.activeInstallmentsCount > 0
-                ? `${cardOverview.activeInstallmentsCount} รายการที่กำลังผ่อน`
-                : 'ยังไม่มีรายการผ่อน 0%'}
-            </div>
-          </div>
-        </div>
-
-        {/* Shared Pool Alert / High Utilization Notice */}
-        {(cardOverview.sharedPct >= 75 || cardOverview.alertCards.length > 0) && (
-          <div
-            className={`px-3.5 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-              cardOverview.sharedAvailable < 0 ||
-              cardOverview.alertCards.some((c) => c.availableLimit < 0)
-                ? 'bg-rose-50/80 border-rose-200 text-rose-800'
-                : 'bg-amber-50/80 border-amber-200 text-amber-800'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span className="font-heading">
-                {cardOverview.sharedPct >= 75
-                  ? `วงเงินร่วมบัตร 1–3 ใช้ไปแล้ว ${cardOverview.sharedPct.toFixed(0)}% (เหลือ ฿${fmtCompact(
-                      cardOverview.sharedAvailable
-                    )})`
-                  : `มี ${cardOverview.alertCards.length} บัตรที่ใช้วงเงินตั้งแต่ 75% ขึ้นไป`}
-                {cardOverview.alertCards.length > 0 &&
-                  ` · ${cardOverview.alertCards
-                    .map(
-                      (c) =>
-                        `${c.card.name} (${
-                          c.availableLimit < 0
-                            ? 'เกินวงเงิน'
-                            : `${c.utilizationPct.toFixed(0)}%`
-                        })`
-                    )
-                    .join(', ')}`}
-              </span>
-            </div>
-            {onSwitchToCards && (
-              <button
-                type="button"
-                onClick={onSwitchToCards}
-                className="font-heading font-semibold underline whitespace-nowrap shrink-0"
-              >
-                ตรวจสอบวงเงิน
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Compact 6-Card Mini Status Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {cardOverview.metrics.map((cm) => {
-            const hasLimit = cm.creditLimit > 0;
-            const isOver = hasLimit && cm.availableLimit < 0;
-            const isHigh = hasLimit && !isOver && cm.utilizationPct >= 75;
-            const fillPct = hasLimit ? Math.min(100, Math.max(0, cm.utilizationPct)) : 0;
-
-            return (
-              <div
-                key={cm.card.id}
-                className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/40 flex flex-col justify-between gap-1.5"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-heading font-semibold text-slate-800 truncate">
-                    {cm.card.name}
-                  </span>
-                  {cm.isSharedLimit && (
-                    <span className="text-[10px] font-heading text-slate-400 shrink-0">
-                      ร่วม 1–3
-                    </span>
-                  )}
-                </div>
-
-                <div>
-                  <div className="flex items-baseline justify-between gap-1 text-[11px] font-num">
-                    <span className="font-semibold text-slate-900">
-                      ใช้ ฿{fmtCompact(cm.usedAmount)}
-                    </span>
-                    <span
-                      className={
-                        isOver
-                          ? 'text-rose-700 font-semibold'
-                          : isHigh
-                          ? 'text-amber-700 font-semibold'
-                          : 'text-slate-500'
-                      }
-                    >
-                      {hasLimit ? `${cm.utilizationPct.toFixed(0)}%` : '—'}
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden mt-1">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        isOver
-                          ? 'bg-rose-600'
-                          : isHigh
-                          ? 'bg-amber-500'
-                          : 'bg-[#006A63]'
-                      }`}
-                      style={{ width: `${fillPct}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="text-[10px] font-num text-slate-500 truncate">
-                  {hasLimit
-                    ? isOver
-                      ? `เกิน ฿${fmtCompact(Math.abs(cm.availableLimit))}`
-                      : `เหลือ ฿${fmtCompact(cm.availableLimit)}`
-                    : cm.activeMonthPayment > 0
-                    ? `เดือนนี้ ฿${fmtCompact(cm.activeMonthPayment)}`
-                    : 'ยังไม่ตั้งวงเงิน'}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Real-Time Interactive Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Monthly Income vs Expense & Net Cashflow Chart */}
-        <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-4">
-            <div>
-              <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-                กราฟแนวโน้มรายรับ-รายจ่าย และกระแสเงินสดสุทธิ
-              </h2>
-              <p className="text-xs text-slate-500">
-                อัปเดตอัตโนมัติแบบเรียลไทม์ตามรายการรับ-จ่ายที่คุณบันทึก
-              </p>
-            </div>
-          </div>
-
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={monthlyTrendData}
-                margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  tick={{ fontSize: 12, fill: '#475569', fontFamily: 'Prompt' }}
-                  axisLine={{ stroke: '#CBD5E1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v) => `฿${(Number(v) / 1000).toFixed(0)}k`}
-                  tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'JetBrains Mono' }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={56}
-                />
-                <Tooltip
-                  formatter={(value: any, name: any) => [
-                    `฿${fmt(Number(value) || 0)}`,
-                    String(name),
-                  ]}
-                  contentStyle={{
-                    borderRadius: '10px',
-                    border: '1px solid #E2E8F0',
-                    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
-                    fontFamily: 'Sarabun, sans-serif',
-                    fontSize: '13px',
-                  }}
-                />
-                <Legend
-                  wrapperStyle={{ fontSize: '12px', fontFamily: 'Prompt, sans-serif' }}
-                />
-                <ReferenceLine y={0} stroke="#94A3B8" strokeDasharray="4 4" />
-                <Bar
-                  dataKey="รายรับ"
-                  fill="#006A63"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={32}
-                />
-                <Bar
-                  dataKey="รายจ่าย"
-                  fill="#F59E0B"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={32}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="กระแสเงินสดสุทธิ"
-                  stroke="#0F172A"
-                  strokeWidth={2.5}
-                  dot={{ r: 4, fill: '#0F172A', strokeWidth: 2, stroke: '#fff' }}
-                  activeDot={{ r: 6 }}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Donut Chart: Active Month 40-30-20-10 Allocation with Nested Essential Subcategories */}
-        <div className="lg:col-span-5 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 flex flex-col">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-                สัดส่วนค่าใช้จ่ายรายหมวดหมู่ · {m}
-              </h2>
-              <p className="text-xs text-slate-500">
-                วงใน 4 หมวดหลัก {formulaLabel} · วงนอกแยกย่อยในค่าใช้จ่ายจำเป็น
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setDonutMode('nested')}
-                className={`px-2.5 py-1 text-[11px] font-heading font-medium rounded-md whitespace-nowrap transition ${
-                  donutMode === 'nested'
-                    ? 'bg-white text-[#006A63] shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                ซ้อนหมวดย่อย
-              </button>
-              <button
-                type="button"
-                onClick={() => setDonutMode('main')}
-                className={`px-2.5 py-1 text-[11px] font-heading font-medium rounded-md whitespace-nowrap transition ${
-                  donutMode === 'main'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                4 หมวดหลัก
-              </button>
-            </div>
-          </div>
-
-          {innerPieData.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center py-12 text-sm text-slate-400">
-              ยังไม่มีรายการรายจ่ายในเดือน {m}
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col justify-between mt-2">
-              <div className="h-52 w-full relative">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={innerPieData}
-                      dataKey="value"
-                      nameKey="name"
-                      cx="50%"
-                      cy="50%"
-                      startAngle={90}
-                      endAngle={-270}
-                      innerRadius={donutMode === 'nested' ? 44 : 52}
-                      outerRadius={donutMode === 'nested' ? 63 : 76}
-                      paddingAngle={0}
-                      stroke="#ffffff"
-                      strokeWidth={2}
-                    >
-                      {innerPieData.map((entry, idx) => (
-                        <Cell key={idx} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    {donutMode === 'nested' && outerEssentialPieData.length > 0 && (
-                      <Pie
-                        data={outerEssentialPieData}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        startAngle={90}
-                        endAngle={essentialArcEndAngle}
-                        innerRadius={67}
-                        outerRadius={84}
-                        paddingAngle={0}
-                        stroke="#ffffff"
-                        strokeWidth={2}
-                      >
-                        {outerEssentialPieData.map((entry, idx) => (
-                          <Cell key={`sub-${idx}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                    )}
-                    <Tooltip
-                      formatter={(value: any, _name: any, props: any) => {
-                        const p = props?.payload;
-                        const subText = p?.isSubcategory
-                          ? ` · ${p.essentialSharePct?.toFixed(1) || 0}% ของหมวดจำเป็น`
-                          : '';
-                        return [
-                          `฿${fmt(Number(value) || 0)} (${p?.sharePct?.toFixed(1) || 0}% ของรายจ่าย${subText})`,
-                          p?.fullName || '',
-                        ];
-                      }}
-                      contentStyle={{
-                        borderRadius: '10px',
-                        border: '1px solid #E2E8F0',
-                        fontSize: '12px',
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-[11px] font-heading text-slate-400">
-                    รายจ่ายรวม
-                  </span>
-                  <span className="text-sm font-num font-bold text-slate-900">
-                    ฿{fmtCompact(totalExpense)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 space-y-2.5 text-xs">
-                {categoryBreakdown.map((cat) => {
-                  const shareOfExpense =
-                    totalExpense > 0 ? (cat.actual / totalExpense) * 100 : 0;
-                  return (
-                    <div key={cat.name} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-sm shrink-0"
-                            style={{ backgroundColor: cat.color }}
-                          />
-                          <span className="font-heading font-semibold text-slate-800 truncate">
-                            {cat.name}
-                          </span>
-                        </div>
-                        <span className="font-num font-semibold text-slate-900 shrink-0">
-                          ฿{fmt(cat.actual)}{' '}
-                          <span className="text-slate-400 font-normal">
-                            ({shareOfExpense.toFixed(0)}%)
-                          </span>
-                        </span>
-                      </div>
-
-                      {cat.key === 'essential' && (
-                        <div className="ml-3 pl-3 border-l-2 border-[#006A63]/25 space-y-1.5">
-                          {essentialSubBreakdown.items.map((sub) => (
-                            <div key={sub.key} className="space-y-1">
-                              <div className="flex items-center justify-between text-[11px] gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span
-                                    className="w-2 h-2 rounded-xs shrink-0"
-                                    style={{ backgroundColor: sub.color }}
-                                  />
-                                  <span className="text-slate-600 truncate">
-                                    {sub.key}
-                                  </span>
-                                </div>
-                                <span className="font-num text-slate-700 shrink-0">
-                                  ฿{fmt(sub.amount)}{' '}
-                                  <span className="text-slate-400">
-                                    ({sub.shareOfEssential.toFixed(0)}% ของจำเป็น)
-                                  </span>
-                                </span>
-                              </div>
-                              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                <div
-                                  className="h-full rounded-full transition-all duration-300"
-                                  style={{
-                                    width: `${Math.min(100, sub.shareOfEssential)}%`,
-                                    backgroundColor: sub.color,
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 40-30-20-10 Target vs Actual Analysis + Unpaid Bills + Recovery Plan */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: 40-30-20-10 Breakdown + Bar Chart + Table */}
-        <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-5">
-          <div>
-            <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-              สัดส่วนงบประมาณจริง vs สูตร {formulaLabel}
-            </h2>
-            <p className="text-xs text-slate-500">
-              เปรียบเทียบยอดใช้จ่ายจริงกับเพดานงบประมาณที่กำหนดจากรายได้เดือน {m}
-            </p>
-          </div>
-
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={targetVsActualData}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 11, fill: '#475569', fontFamily: 'Prompt' }}
-                  axisLine={{ stroke: '#CBD5E1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tickFormatter={(v) => `฿${(Number(v) / 1000).toFixed(0)}k`}
-                  tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'JetBrains Mono' }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={52}
-                />
-                <Tooltip
-                  content={({ active, payload, label }: any) => {
-                    if (!active || !payload?.length) return null;
-                    const row = payload[0]?.payload;
-                    const nonZeroItems = payload.filter(
-                      (item: any) =>
-                        item.dataKey === 'งบเป้าหมาย' || Number(item.value) > 0
-                    );
-                    return (
-                      <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
-                        <div className="font-heading font-semibold text-slate-800">
-                          {label}
-                        </div>
-                        {nonZeroItems.map((entry: any) => (
-                          <div
-                            key={entry.dataKey}
-                            className="flex items-center justify-between gap-4"
-                          >
-                            <span className="flex items-center gap-1.5 text-slate-600">
-                              <span
-                                className="w-2 h-2 rounded-xs shrink-0"
-                                style={{ backgroundColor: entry.color }}
-                              />
-                              {entry.dataKey === 'ใช้จริงหมวดอื่น'
-                                ? 'ใช้จริง'
-                                : entry.name}
-                            </span>
-                            <span className="font-num font-semibold text-slate-900">
-                              ฿{fmt(Number(entry.value) || 0)}
-                            </span>
-                          </div>
-                        ))}
-                        {row?.categoryKey === 'essential' && (
-                          <div className="pt-1 border-t border-slate-100 flex items-center justify-between gap-4 font-semibold text-[#006A63]">
-                            <span>รวมใช้จริง</span>
-                            <span className="font-num">
-                              ฿{fmt(Number(row.รวมใช้จริง) || 0)}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px', fontFamily: 'Prompt' }} />
-                <Bar
-                  dataKey="งบเป้าหมาย"
-                  fill="#CBD5E1"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={28}
-                />
-                <Bar
-                  dataKey="ค่าอาหาร / น้ำ / ขนม"
-                  stackId="actual"
-                  fill="#059669"
-                  maxBarSize={28}
-                />
-                <Bar
-                  dataKey="ค่าน้ำมัน"
-                  stackId="actual"
-                  fill="#0891B2"
-                  maxBarSize={28}
-                />
-                <Bar
-                  dataKey="จำเป็นอื่นๆ"
-                  stackId="actual"
-                  fill="#64748B"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={28}
-                />
-                <Bar
-                  dataKey="ใช้จริงหมวดอื่น"
-                  name="ใช้จริง (หมวดอื่น)"
-                  stackId="actual"
-                  fill="#006A63"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={28}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="space-y-3.5 pt-2">
-            {categoryBreakdown.map((cat) => {
-              const barWidth =
-                cat.targetAmt > 0
-                  ? Math.min(100, (cat.actual / cat.targetAmt) * 100)
-                  : cat.actual > 0
-                  ? 100
-                  : 0;
-              const barColor = cat.isGood
-                ? 'bg-[#006A63]'
-                : cat.isSavings
-                ? 'bg-amber-500'
-                : 'bg-orange-600';
-
-              return (
-                <div key={cat.name} className="space-y-2">
-                  <div>
-                    <div className="flex justify-between text-xs font-heading mb-1 gap-2">
-                      <span className="font-semibold text-slate-700">{cat.name}</span>
-                      <span
-                        className={`font-num ${
-                          cat.isGood ? 'text-[#006A63]' : 'text-orange-700'
-                        }`}
-                      >
-                        ฿{fmt(cat.actual)} ({cat.actualPct.toFixed(1)}%) / เป้า ฿
-                        {fmt(cat.targetAmt)}
+                  <div className="mt-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className={`text-lg font-num font-bold ${st.text}`}>
+                        {item.actualPct.toFixed(1)}%
+                      </span>
+                      <span className="text-xs font-num text-slate-500">
+                        เป้า {item.targetPct}% (฿{fmtCompact(item.targetAmt)})
                       </span>
                     </div>
-                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="w-full h-1.5 bg-white/80 rounded-full overflow-hidden mt-1.5 border border-slate-200/70">
                       <div
-                        className={`h-full ${barColor} rounded-full transition-all duration-300`}
-                        style={{ width: `${barWidth}%` }}
+                        className={`h-full ${st.bar} rounded-full transition-all duration-300`}
+                        style={{ width: `${fillWidth}%` }}
                       />
                     </div>
                   </div>
 
-                  {cat.key === 'essential' && (
-                    <div className="ml-3 pl-3 border-l-2 border-[#006A63]/25 space-y-1.5">
-                      {essentialSubBreakdown.items.map((sub) => (
-                        <div key={sub.key} className="flex items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className="w-2 h-2 rounded-xs shrink-0"
-                              style={{ backgroundColor: sub.color }}
-                            />
-                            <span className="text-slate-600 truncate">{sub.key}</span>
-                          </div>
-                          <span className="font-num text-slate-700 shrink-0">
-                            ฿{fmt(sub.amount)}{' '}
-                            <span className="text-slate-400">
-                              ({sub.shareOfIncome.toFixed(1)}% รายรับ ·{' '}
-                              {sub.shareOfEssential.toFixed(0)}% ในหมวด)
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs gap-2">
+                    <span className="font-num font-semibold text-slate-800">
+                      ใช้จริง ฿{fmt(item.actualAmt)}
+                    </span>
+                    <span className={`font-num font-medium ${st.text}`}>
+                      {item.mode === 'max-cap'
+                        ? item.diff >= 0
+                          ? `เหลือ ฿${fmtCompact(item.diff)}`
+                          : `เกิน ฿${fmtCompact(Math.abs(item.diff))}`
+                        : item.diff >= 0
+                        ? `เกิน +฿${fmtCompact(item.diff)}`
+                        : `ขาด ฿${fmtCompact(Math.abs(item.diff))}`}
+                    </span>
+                  </div>
                 </div>
               );
             })}
           </div>
-
-          <div className="pt-4 border-t border-slate-100 overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="text-xs font-heading text-slate-500 border-b border-slate-200">
-                  <th className="py-2 pr-2">หมวดหมู่</th>
-                  <th className="py-2 px-2 text-right">งบเป้าหมาย</th>
-                  <th className="py-2 px-2 text-right">ใช้จริง</th>
-                  <th className="py-2 px-2 text-right">ส่วนต่าง</th>
-                  <th className="py-2 pl-2 text-right">สถานะ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {categoryBreakdown.map((cat) => (
-                  <React.Fragment key={cat.name}>
-                    <tr className="hover:bg-slate-50/70">
-                      <td className="py-2.5 pr-2 font-medium text-slate-800">
-                        <span>{cat.name}</span>
-                        {cat.key === 'debt' && blueCardFuelInMonth > 0 && (
-                          <div className="text-[11px] font-normal text-slate-500 mt-0.5">
-                            รวมค่าน้ำมันเข้าบัตรบรูการ์ด ฿{fmtCompact(blueCardFuelInMonth)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-num text-slate-600">
-                        ฿{fmt(cat.targetAmt)}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-num font-semibold text-slate-900">
-                        ฿{fmt(cat.actual)}
-                      </td>
-                      <td
-                        className={`py-2.5 px-2 text-right font-num ${
-                          cat.diff >= 0 ? 'text-[#0F766E]' : 'text-orange-700'
-                        }`}
-                      >
-                        {cat.diff >= 0 ? '+' : '-'}฿{fmt(Math.abs(cat.diff))}
-                      </td>
-                      <td className="py-2.5 pl-2 text-right whitespace-nowrap">
-                        {cat.isGood ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#0F766E]">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>ตามเกณฑ์</span>
-                          </span>
-                        ) : cat.isSavings ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-amber-700">
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>ต่ำกว่าเป้า</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-orange-700">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            <span>เกินงบ</span>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                    {cat.key === 'essential' &&
-                      essentialSubBreakdown.items.map((sub) => (
-                        <tr key={sub.key} className="bg-slate-50/50 text-xs">
-                          <td className="py-1.5 pr-2 pl-5 text-slate-600">
-                            <span className="inline-flex items-center gap-1.5">
-                              <span
-                                className="w-2 h-2 rounded-xs shrink-0"
-                                style={{ backgroundColor: sub.color }}
-                              />
-                              <span>{sub.key}</span>
-                            </span>
-                          </td>
-                          <td className="py-1.5 px-2 text-right font-num text-slate-400">
-                            —
-                          </td>
-                          <td className="py-1.5 px-2 text-right font-num text-slate-700">
-                            ฿{fmt(sub.amount)}
-                          </td>
-                          <td className="py-1.5 px-2 text-right font-num text-slate-500">
-                            {sub.shareOfEssential.toFixed(0)}% ในหมวด
-                          </td>
-                          <td className="py-1.5 pl-2 text-right text-slate-400">
-                            {sub.shareOfIncome.toFixed(1)}% รายรับ
-                          </td>
-                        </tr>
-                      ))}
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
 
-        {/* Right: Unpaid Bills + 4-Step Recovery Roadmap */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Unpaid Bills */}
-          <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-            <div className="flex items-center justify-between mb-3">
+        {/* Unpaid Bills Quick Checklist */}
+        <div className="lg:col-span-5 bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
               <h2 className="text-base font-heading font-bold text-slate-900">
-                บิลที่รอชำระในเดือนนี้
+                บิลที่รอชำระ · {m}
               </h2>
-              <span className="text-xs font-heading font-medium text-amber-700">
-                {unpaidExps.length} รายการ · ฿{fmt(unpaidTotal)}
-              </span>
+              <p className="text-xs text-slate-500">
+                ติ๊กช่องเพื่อบันทึกว่าจ่ายแล้วได้ทันที
+              </p>
             </div>
+            <span className="text-xs font-num font-semibold text-amber-700 whitespace-nowrap">
+              {unpaidExps.length} รายการ · ฿{fmt(unpaidTotal)}
+            </span>
+          </div>
 
-            {unpaidExps.length === 0 ? (
-              <div className="text-center py-6 text-sm text-[#0F766E] bg-[#CCFBF1]/40 rounded-lg font-heading">
-                ชำระครบทุกรายการในเดือนนี้แล้ว
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto pr-1">
-                {unpaidExps.map((item) => (
-                  <label
-                    key={item.id}
-                    className="flex items-center justify-between py-2.5 px-2 hover:bg-slate-50 rounded-lg cursor-pointer transition gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        onChange={() => onTogglePaid(item.id)}
-                        className="w-4 h-4 accent-[#006A63] rounded cursor-pointer shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-800 truncate">
+          {unpaidExps.length === 0 ? (
+            <div className="text-center py-8 text-sm text-[#0F766E] bg-[#CCFBF1]/40 rounded-lg font-heading">
+              ชำระครบทุกรายการในเดือนนี้แล้ว
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-[300px] overflow-y-auto pr-1">
+              {unpaidExps.map((item) => (
+                <label
+                  key={item.carryOverKey || `${item.id}::${item.sourceMonth || m}`}
+                  className={`flex items-center justify-between py-2.5 px-2 hover:bg-slate-50 rounded-lg cursor-pointer transition gap-3 ${
+                    item.isCarryOver ? 'bg-amber-50/45' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={false}
+                      onChange={() => onTogglePaid(item.id, item.sourceMonth)}
+                      className="w-4 h-4 accent-[#006A63] rounded cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-medium text-slate-800 truncate">
                           {item.name}
-                        </div>
-                        <div className="text-xs text-slate-500 truncate">
-                          {item.note !== '-' ? `${item.note} · ` : ''}
-                          {item.category}
-                        </div>
+                        </span>
+                        {item.isCarryOver && item.sourceMonth && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-heading font-semibold whitespace-nowrap">
+                            ค้างจ่ายจาก {item.sourceMonth}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">
+                        {item.note !== '-' ? `${item.note} · ` : ''}
+                        {item.category}
                       </div>
                     </div>
-                    <span className="font-num font-semibold text-sm text-slate-900 shrink-0">
-                      ฿{fmt(item.amount)}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 4-Step Recovery Roadmap */}
-          <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-            <h2 className="text-base font-heading font-bold text-slate-900 mb-3">
-              แผนฟื้นฟูสภาพคล่อง 4 ขั้นตอน
-            </h2>
-            <div className="divide-y divide-slate-100">
-              {RECOVERY_ROADMAP.map((step) => (
-                <div key={step.step} className="py-3 first:pt-1 last:pb-1">
-                  <div
-                    className={`text-sm font-heading font-semibold ${
-                      step.highlight ? 'text-[#006A63]' : 'text-slate-800'
-                    }`}
-                  >
-                    {step.step}. {step.title}
                   </div>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    {step.desc}
-                  </p>
-                </div>
+                  <span className="font-num font-semibold text-sm text-slate-900 shrink-0">
+                    ฿{fmt(item.amount)}
+                  </span>
+                </label>
               ))}
             </div>
+          )}
+
+          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+            <span className="text-xs text-slate-500 font-heading">
+              จ่ายแล้ว {paidExps.length} จาก {exps.length} รายการ
+            </span>
+            <button
+              type="button"
+              onClick={onSwitchToTransactions}
+              className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap"
+            >
+              <span>จัดการรับ-จ่ายทั้งหมด</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
+      </div>
+
+      {/* Unified Analytics Switcher (Keeps Dashboard concise & easy to scan) */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
+            วิเคราะห์เชิงลึก
+          </h2>
+          <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => setAnalyticsTab('overview')}
+              className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+                analyticsTab === 'overview'
+                  ? 'bg-[#006A63] text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              เปรียบเทียบรายเดือน & กราฟ
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnalyticsTab('budget')}
+              className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+                analyticsTab === 'budget'
+                  ? 'bg-[#006A63] text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              เจาะลึก {formulaLabel} & แผนฟื้นฟู
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnalyticsTab('cards')}
+              className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+                analyticsTab === 'cards'
+                  ? 'bg-[#006A63] text-white'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              ภาพรวมบัตรเครดิต (6 ใบ)
+            </button>
+          </div>
+        </div>
+
+        {/* Analytics Tab 1: Monthly Net Comparison & Trend Chart */}
+        {analyticsTab === 'overview' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-heading font-bold text-slate-900">
+                    สรุปเงินเหลือใช้จริงรายเดือนและเปรียบเทียบเดือนก่อนหน้า
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {monthlyNetComparison.prev
+                      ? `เปรียบเทียบเงินเหลือใช้จริง (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} กับ ${monthlyNetComparison.prev.month}`
+                      : `เงินเหลือใช้จริง (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} และภาพรวมทุกเดือนในแผน`}
+                  </p>
+                </div>
+                {monthlyNetComparison.prev && monthlyNetComparison.netDiff !== null && (
+                  <div
+                    className={`inline-flex items-center gap-1.5 text-xs font-heading font-semibold self-start sm:self-auto ${
+                      monthlyNetComparison.netDiff > 0
+                        ? 'text-[#0F766E]'
+                        : monthlyNetComparison.netDiff < 0
+                        ? 'text-orange-700'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {monthlyNetComparison.netDiff > 0 ? (
+                      <TrendingUp className="w-4 h-4 shrink-0" />
+                    ) : monthlyNetComparison.netDiff < 0 ? (
+                      <TrendingDown className="w-4 h-4 shrink-0" />
+                    ) : null}
+                    <span>
+                      {monthlyNetComparison.netDiff > 0
+                        ? `เดือนนี้เหลือใช้จริงเพิ่มขึ้น +฿${fmt(monthlyNetComparison.netDiff)}`
+                        : monthlyNetComparison.netDiff < 0
+                        ? `เดือนนี้เหลือใช้จริงลดลง -฿${fmt(Math.abs(monthlyNetComparison.netDiff))}`
+                        : 'เงินเหลือใช้จริงเท่ากับเดือนก่อนหน้า'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+                <div className="p-4 bg-[#E6F3F2]/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-heading font-semibold text-[#006A63]">
+                      เงินเหลือใช้จริง · {monthlyNetComparison.curr.month}
+                    </span>
+                    <span className="text-[11px] font-heading text-slate-500">
+                      รายรับ − รายจ่าย
+                    </span>
+                  </div>
+                  <div
+                    className={`text-2xl font-num font-bold mt-1.5 ${
+                      monthlyNetComparison.curr.กระแสเงินสดสุทธิ < 0
+                        ? 'text-orange-700'
+                        : 'text-[#006A63]'
+                    }`}
+                  >
+                    {monthlyNetComparison.curr.กระแสเงินสดสุทธิ < 0 ? '-฿' : '+฿'}
+                    {fmt(Math.abs(monthlyNetComparison.curr.กระแสเงินสดสุทธิ))}
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
+                    <span>รับ ฿{fmtCompact(monthlyNetComparison.curr.รายรับ)}</span>
+                    <span>จ่าย ฿{fmtCompact(monthlyNetComparison.curr.รายจ่าย)}</span>
+                  </div>
+                  <div className="mt-1 text-[11px] font-num text-slate-500">
+                    คงเหลือในมือ (หักที่จ่ายแล้ว): {cashInHandNow < 0 ? '-฿' : '฿'}
+                    {fmt(Math.abs(cashInHandNow))}
+                  </div>
+                </div>
+
+                <div className="p-4 bg-slate-50/70">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-heading font-semibold text-slate-700">
+                      เดือนก่อนหน้า · {monthlyNetComparison.prev?.month || 'ไม่มีข้อมูล'}
+                    </span>
+                    {monthlyNetComparison.prev && onSelectMonth && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectMonth(monthlyNetComparison.prev!.month)}
+                        className="text-[11px] font-heading text-[#006A63] hover:underline whitespace-nowrap"
+                      >
+                        เปิดดูเดือนนี้
+                      </button>
+                    )}
+                  </div>
+                  {monthlyNetComparison.prev ? (
+                    <>
+                      <div
+                        className={`text-2xl font-num font-bold mt-1.5 ${
+                          monthlyNetComparison.prev.กระแสเงินสดสุทธิ < 0
+                            ? 'text-orange-700'
+                            : 'text-slate-900'
+                        }`}
+                      >
+                        {monthlyNetComparison.prev.กระแสเงินสดสุทธิ < 0 ? '-฿' : '+฿'}
+                        {fmt(Math.abs(monthlyNetComparison.prev.กระแสเงินสดสุทธิ))}
+                      </div>
+                      <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
+                        <span>รับ ฿{fmtCompact(monthlyNetComparison.prev.รายรับ)}</span>
+                        <span>จ่าย ฿{fmtCompact(monthlyNetComparison.prev.รายจ่าย)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="mt-2 text-xs text-slate-500 leading-relaxed">
+                      เดือนนี้เป็นเดือนแรกในแผนการเงิน ลองเลือกเดือนถัดไปเพื่อดูการเปรียบเทียบกับเดือนก่อนหน้า
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 bg-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-heading font-semibold text-slate-700">
+                      ส่วนต่างเทียบเดือนก่อนหน้า
+                    </span>
+                    {monthlyNetComparison.netDiffPct !== null && (
+                      <span
+                        className={`text-xs font-num font-semibold ${
+                          monthlyNetComparison.netDiff !== null &&
+                          monthlyNetComparison.netDiff >= 0
+                            ? 'text-[#0F766E]'
+                            : 'text-orange-700'
+                        }`}
+                      >
+                        {monthlyNetComparison.netDiffPct >= 0 ? '+' : ''}
+                        {monthlyNetComparison.netDiffPct.toFixed(1)}%
+                      </span>
+                    )}
+                  </div>
+                  {monthlyNetComparison.prev && monthlyNetComparison.netDiff !== null ? (
+                    <>
+                      <div
+                        className={`text-2xl font-num font-bold mt-1.5 ${
+                          monthlyNetComparison.netDiff < 0
+                            ? 'text-orange-700'
+                            : monthlyNetComparison.netDiff > 0
+                            ? 'text-[#0F766E]'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {monthlyNetComparison.netDiff > 0
+                          ? '+฿'
+                          : monthlyNetComparison.netDiff < 0
+                          ? '-฿'
+                          : '฿'}
+                        {fmt(Math.abs(monthlyNetComparison.netDiff))}
+                      </div>
+                      <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
+                        <span>
+                          รับ{' '}
+                          {(monthlyNetComparison.incomeDiff || 0) >= 0 ? '+฿' : '-฿'}
+                          {fmtCompact(Math.abs(monthlyNetComparison.incomeDiff || 0))}
+                        </span>
+                        <span>
+                          จ่าย{' '}
+                          {(monthlyNetComparison.expenseDiff || 0) >= 0 ? '+฿' : '-฿'}
+                          {fmtCompact(Math.abs(monthlyNetComparison.expenseDiff || 0))}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="mt-2 text-xs text-slate-400">
+                      ยังไม่มีฐานข้อมูลเดือนก่อนหน้าสำหรับคำนวณส่วนต่าง
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* All Months Net Breakdown Strip */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-heading font-semibold text-slate-700">
+                    สรุปยอดสุทธิของแต่ละเดือน (คลิกเดือนเพื่อสลับดู)
+                  </span>
+                  <span className="font-num text-slate-500">
+                    ทั้งหมด {monthlyNetComparison.monthsWithDelta.length} เดือน
+                  </span>
+                </div>
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <div className="flex divide-x divide-slate-200 min-w-max">
+                    {monthlyNetComparison.monthsWithDelta.map((row) => (
+                      <button
+                        key={row.month}
+                        type="button"
+                        onClick={() => onSelectMonth?.(row.month)}
+                        className={`min-w-[148px] flex-1 p-3 text-left transition ${
+                          row.isCurrent
+                            ? 'bg-[#E6F3F2]/75'
+                            : row.isPrevious
+                            ? 'bg-slate-50/90 hover:bg-slate-100/80'
+                            : 'bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-xs font-heading font-semibold ${
+                              row.isCurrent ? 'text-[#006A63]' : 'text-slate-800'
+                            }`}
+                          >
+                            {row.month}
+                          </span>
+                          {row.isCurrent ? (
+                            <span className="text-[10px] font-heading font-semibold text-[#006A63]">
+                              ปัจจุบัน
+                            </span>
+                          ) : row.isPrevious ? (
+                            <span className="text-[10px] font-heading font-medium text-slate-500">
+                              ก่อนหน้า
+                            </span>
+                          ) : null}
+                        </div>
+                        <div
+                          className={`text-base font-num font-bold mt-1 ${
+                            row.กระแสเงินสดสุทธิ < 0 ? 'text-orange-700' : 'text-slate-900'
+                          }`}
+                        >
+                          {row.กระแสเงินสดสุทธิ < 0 ? '-฿' : '+฿'}
+                          {fmtCompact(Math.abs(row.กระแสเงินสดสุทธิ))}
+                        </div>
+                        <div className="text-[11px] font-num text-slate-500 mt-1">
+                          รับ {fmtCompact(row.รายรับ)} · จ่าย {fmtCompact(row.รายจ่าย)}
+                        </div>
+                        {row.momDiff !== null && (
+                          <div
+                            className={`text-[11px] font-num mt-0.5 ${
+                              row.momDiff > 0
+                                ? 'text-[#0F766E]'
+                                : row.momDiff < 0
+                                ? 'text-orange-700'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {row.momDiff > 0
+                              ? `▲ +฿${fmtCompact(row.momDiff)}`
+                              : row.momDiff < 0
+                              ? `▼ -฿${fmtCompact(Math.abs(row.momDiff))}`
+                              : '• เท่าเดิม'}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Monthly Income vs Expense & Net Cashflow Chart */}
+            <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+              <div className="mb-4">
+                <h3 className="text-base font-heading font-bold text-slate-900">
+                  กราฟแนวโน้มรายรับ-รายจ่าย และกระแสเงินสดสุทธิ
+                </h3>
+                <p className="text-xs text-slate-500">
+                  อัปเดตอัตโนมัติแบบเรียลไทม์ตามรายการรับ-จ่ายที่คุณบันทึก
+                </p>
+              </div>
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={monthlyTrendData}
+                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="month"
+                      tick={{ fontSize: 12, fill: '#475569', fontFamily: 'Prompt' }}
+                      axisLine={{ stroke: '#CBD5E1' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => `฿${(Number(v) / 1000).toFixed(0)}k`}
+                      tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'JetBrains Mono' }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={56}
+                    />
+                    <Tooltip
+                      formatter={(value: any, name: any) => [
+                        `฿${fmt(Number(value) || 0)}`,
+                        String(name),
+                      ]}
+                      contentStyle={{
+                        borderRadius: '10px',
+                        border: '1px solid #E2E8F0',
+                        boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+                        fontFamily: 'Sarabun, sans-serif',
+                        fontSize: '13px',
+                      }}
+                    />
+                    <Legend
+                      wrapperStyle={{ fontSize: '12px', fontFamily: 'Prompt, sans-serif' }}
+                    />
+                    <ReferenceLine y={0} stroke="#94A3B8" strokeDasharray="4 4" />
+                    <Bar
+                      dataKey="รายรับ"
+                      fill="#006A63"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={32}
+                    />
+                    <Bar
+                      dataKey="รายจ่าย"
+                      fill="#F59E0B"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={32}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="กระแสเงินสดสุทธิ"
+                      stroke="#0F172A"
+                      strokeWidth={2.5}
+                      dot={{ r: 4, fill: '#0F172A', strokeWidth: 2, stroke: '#fff' }}
+                      activeDot={{ r: 6 }}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Analytics Tab 2: 40-30-20-10 Deep Dive & Recovery Plan */}
+        {analyticsTab === 'budget' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Target vs Actual Bar Chart + Breakdown Table */}
+            <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-5">
+              <div>
+                <h3 className="text-base font-heading font-bold text-slate-900">
+                  สัดส่วนงบประมาณจริง vs สูตร {formulaLabel}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  เปรียบเทียบยอดใช้จ่ายจริงกับเพดานงบประมาณที่กำหนดจากรายได้เดือน {m}
+                </p>
+              </div>
+
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={targetVsActualData}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 11, fill: '#475569', fontFamily: 'Prompt' }}
+                      axisLine={{ stroke: '#CBD5E1' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tickFormatter={(v) => `฿${(Number(v) / 1000).toFixed(0)}k`}
+                      tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'JetBrains Mono' }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={52}
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }: any) => {
+                        if (!active || !payload?.length) return null;
+                        const row = payload[0]?.payload;
+                        const nonZeroItems = payload.filter(
+                          (item: any) =>
+                            item.dataKey === 'งบเป้าหมาย' || Number(item.value) > 0
+                        );
+                        return (
+                          <div className="bg-white border border-slate-200 rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
+                            <div className="font-heading font-semibold text-slate-800">
+                              {label}
+                            </div>
+                            {nonZeroItems.map((entry: any) => (
+                              <div
+                                key={entry.dataKey}
+                                className="flex items-center justify-between gap-4"
+                              >
+                                <span className="flex items-center gap-1.5 text-slate-600">
+                                  <span
+                                    className="w-2 h-2 rounded-xs shrink-0"
+                                    style={{ backgroundColor: entry.color }}
+                                  />
+                                  {entry.dataKey === 'ใช้จริงหมวดอื่น'
+                                    ? 'ใช้จริง'
+                                    : entry.name}
+                                </span>
+                                <span className="font-num font-semibold text-slate-900">
+                                  ฿{fmt(Number(entry.value) || 0)}
+                                </span>
+                              </div>
+                            ))}
+                            {row?.categoryKey === 'essential' && (
+                              <div className="pt-1 border-t border-slate-100 flex items-center justify-between gap-4 font-semibold text-[#006A63]">
+                                <span>รวมใช้จริง</span>
+                                <span className="font-num">
+                                  ฿{fmt(Number(row.รวมใช้จริง) || 0)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px', fontFamily: 'Prompt' }} />
+                    <Bar
+                      dataKey="งบเป้าหมาย"
+                      fill="#CBD5E1"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={28}
+                    />
+                    <Bar
+                      dataKey="ค่าอาหาร / น้ำ / ขนม"
+                      stackId="actual"
+                      fill="#059669"
+                      maxBarSize={28}
+                    />
+                    <Bar
+                      dataKey="ค่าน้ำมัน"
+                      stackId="actual"
+                      fill="#0891B2"
+                      maxBarSize={28}
+                    />
+                    <Bar
+                      dataKey="จำเป็นอื่นๆ"
+                      stackId="actual"
+                      fill="#64748B"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={28}
+                    />
+                    <Bar
+                      dataKey="ใช้จริงหมวดอื่น"
+                      name="ใช้จริง (หมวดอื่น)"
+                      stackId="actual"
+                      fill="#006A63"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={28}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="text-xs font-heading text-slate-500 border-b border-slate-200">
+                      <th className="py-2 pr-2">หมวดหมู่</th>
+                      <th className="py-2 px-2 text-right">งบเป้าหมาย</th>
+                      <th className="py-2 px-2 text-right">ใช้จริง</th>
+                      <th className="py-2 px-2 text-right">ส่วนต่าง</th>
+                      <th className="py-2 pl-2 text-right">สถานะ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {categoryBreakdown.map((cat) => (
+                      <React.Fragment key={cat.name}>
+                        <tr className="hover:bg-slate-50/70">
+                          <td className="py-2.5 pr-2 font-medium text-slate-800">
+                            <span>{cat.name}</span>
+                            {cat.key === 'debt' && blueCardFuelInMonth > 0 && (
+                              <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                                รวมค่าน้ำมันเข้าบัตรบรูการ์ด ฿{fmtCompact(blueCardFuelInMonth)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-num text-slate-600">
+                            ฿{fmt(cat.targetAmt)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-num font-semibold text-slate-900">
+                            ฿{fmt(cat.actual)}
+                          </td>
+                          <td
+                            className={`py-2.5 px-2 text-right font-num ${
+                              cat.diff >= 0 ? 'text-[#0F766E]' : 'text-orange-700'
+                            }`}
+                          >
+                            {cat.diff >= 0 ? '+' : '-'}฿{fmt(Math.abs(cat.diff))}
+                          </td>
+                          <td className="py-2.5 pl-2 text-right whitespace-nowrap">
+                            {cat.isGood ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#0F766E]">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>ตามเกณฑ์</span>
+                              </span>
+                            ) : cat.isSavings ? (
+                              <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-amber-700">
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>ต่ำกว่าเป้า</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-orange-700">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <span>เกินงบ</span>
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {cat.key === 'essential' &&
+                          essentialSubBreakdown.items.map((sub) => (
+                            <tr key={sub.key} className="bg-slate-50/50 text-xs">
+                              <td className="py-1.5 pr-2 pl-5 text-slate-600">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span
+                                    className="w-2 h-2 rounded-xs shrink-0"
+                                    style={{ backgroundColor: sub.color }}
+                                  />
+                                  <span>{sub.key}</span>
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-num text-slate-400">
+                                —
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-num text-slate-700">
+                                ฿{fmt(sub.amount)}
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-num text-slate-500">
+                                {sub.shareOfEssential.toFixed(0)}% ในหมวด
+                              </td>
+                              <td className="py-1.5 pl-2 text-right text-slate-400">
+                                {sub.shareOfIncome.toFixed(1)}% รายรับ
+                              </td>
+                            </tr>
+                          ))}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Right: Donut Chart + 4-Step Recovery Roadmap */}
+            <div className="lg:col-span-5 space-y-6">
+              <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 flex flex-col">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-heading font-bold text-slate-900">
+                      สัดส่วนค่าใช้จ่ายรายหมวดหมู่ · {m}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      วงใน 4 หมวดหลัก · วงนอกแยกย่อยค่าใช้จ่ายจำเป็น
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setDonutMode('nested')}
+                      className={`px-2.5 py-1 text-[11px] font-heading font-medium rounded-md whitespace-nowrap transition ${
+                        donutMode === 'nested'
+                          ? 'bg-white text-[#006A63] shadow-xs font-semibold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ซ้อนหมวดย่อย
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDonutMode('main')}
+                      className={`px-2.5 py-1 text-[11px] font-heading font-medium rounded-md whitespace-nowrap transition ${
+                        donutMode === 'main'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      4 หมวดหลัก
+                    </button>
+                  </div>
+                </div>
+
+                {innerPieData.length === 0 ? (
+                  <div className="flex items-center justify-center py-12 text-sm text-slate-400">
+                    ยังไม่มีรายการรายจ่ายในเดือน {m}
+                  </div>
+                ) : (
+                  <div className="mt-2">
+                    <div className="h-52 w-full relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={innerPieData}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            startAngle={90}
+                            endAngle={-270}
+                            innerRadius={donutMode === 'nested' ? 44 : 52}
+                            outerRadius={donutMode === 'nested' ? 63 : 76}
+                            paddingAngle={0}
+                            stroke="#ffffff"
+                            strokeWidth={2}
+                          >
+                            {innerPieData.map((entry, idx) => (
+                              <Cell key={idx} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          {donutMode === 'nested' && outerEssentialPieData.length > 0 && (
+                            <Pie
+                              data={outerEssentialPieData}
+                              dataKey="value"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              startAngle={90}
+                              endAngle={essentialArcEndAngle}
+                              innerRadius={67}
+                              outerRadius={84}
+                              paddingAngle={0}
+                              stroke="#ffffff"
+                              strokeWidth={2}
+                            >
+                              {outerEssentialPieData.map((entry, idx) => (
+                                <Cell key={`sub-${idx}`} fill={entry.color} />
+                              ))}
+                            </Pie>
+                          )}
+                          <Tooltip
+                            formatter={(value: any, _name: any, props: any) => {
+                              const p = props?.payload;
+                              const subText = p?.isSubcategory
+                                ? ` · ${p.essentialSharePct?.toFixed(1) || 0}% ของหมวดจำเป็น`
+                                : '';
+                              return [
+                                `฿${fmt(Number(value) || 0)} (${p?.sharePct?.toFixed(1) || 0}% ของรายจ่าย${subText})`,
+                                p?.fullName || '',
+                              ];
+                            }}
+                            contentStyle={{
+                              borderRadius: '10px',
+                              border: '1px solid #E2E8F0',
+                              fontSize: '12px',
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                        <span className="text-[11px] font-heading text-slate-400">
+                          รายจ่ายรวม
+                        </span>
+                        <span className="text-sm font-num font-bold text-slate-900">
+                          ฿{fmtCompact(totalExpense)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+                <h3 className="text-base font-heading font-bold text-slate-900 mb-3">
+                  แผนฟื้นฟูสภาพคล่อง 4 ขั้นตอน
+                </h3>
+                <div className="divide-y divide-slate-100">
+                  {RECOVERY_ROADMAP.map((step) => (
+                    <div key={step.step} className="py-3 first:pt-1 last:pb-1">
+                      <div
+                        className={`text-sm font-heading font-semibold ${
+                          step.highlight ? 'text-[#006A63]' : 'text-slate-800'
+                        }`}
+                      >
+                        {step.step}. {step.title}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        {step.desc}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Analytics Tab 3: Credit Cards Portfolio Overview */}
+        {analyticsTab === 'cards' && (
+          <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[#006A63] shrink-0" />
+                  <h3 className="text-base font-heading font-bold text-slate-900">
+                    ภาพรวมบัตรเครดิตและวงเงินคงเหลือ (6 ใบ)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  เชื่อมโยงยอดใช้จริง ผ่อน 0% คงค้าง และวงเงินร่วมบัตร 1–3 · ประจำเดือน {m}
+                </p>
+              </div>
+              {onSwitchToCards && (
+                <button
+                  type="button"
+                  onClick={onSwitchToCards}
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[#006A63] hover:underline self-start sm:self-auto whitespace-nowrap shrink-0"
+                >
+                  <span>จัดการบัตรเครดิตทั้งหมด</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+              <div className="p-3.5 sm:p-4 bg-slate-50/60">
+                <div className="text-[11px] font-heading font-medium text-slate-500">
+                  วงเงินรวม (6 บัตร)
+                </div>
+                <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
+                  {cardOverview.totalLimit > 0
+                    ? `฿${fmt(cardOverview.totalLimit)}`
+                    : 'ยังไม่ตั้งวงเงิน'}
+                </div>
+                <div className="text-[11px] font-num text-slate-500 mt-1">
+                  ตั้งวงเงินแล้ว {cardOverview.configuredCount} / 6 ใบ
+                </div>
+              </div>
+
+              <div className="p-3.5 sm:p-4 bg-white">
+                <div className="text-[11px] font-heading font-medium text-slate-500">
+                  ยอดใช้รวมทั้งหมด
+                </div>
+                <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
+                  ฿{fmt(cardOverview.totalUsed)}
+                </div>
+                <div className="text-[11px] font-num text-slate-500 mt-1">
+                  บิลรอบเดือน {m}: ฿{fmtCompact(cardOverview.monthDueTotal)}
+                </div>
+              </div>
+
+              <div className="p-3.5 sm:p-4 bg-[#E6F3F2]/40">
+                <div className="text-[11px] font-heading font-medium text-[#006A63]">
+                  คงเหลือใช้ได้รวม
+                </div>
+                <div
+                  className={`text-lg sm:text-xl font-num font-bold mt-1 ${
+                    cardOverview.totalAvailable < 0
+                      ? 'text-rose-700'
+                      : 'text-[#006A63]'
+                  }`}
+                >
+                  {cardOverview.totalLimit > 0
+                    ? `${cardOverview.totalAvailable < 0 ? '-฿' : '฿'}${fmt(
+                        Math.abs(cardOverview.totalAvailable)
+                      )}`
+                    : '—'}
+                </div>
+                <div className="text-[11px] font-num text-slate-600 mt-1">
+                  {cardOverview.sharedLimit > 0
+                    ? `วงเงินร่วม 1–3 เหลือ ฿${fmtCompact(cardOverview.sharedAvailable)}`
+                    : 'บัตร 1–3 ใช้วงเงินร่วมกัน'}
+                </div>
+              </div>
+
+              <div className="p-3.5 sm:p-4 bg-white">
+                <div className="text-[11px] font-heading font-medium text-slate-500">
+                  ผ่อน 0% ต่อเดือน
+                </div>
+                <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
+                  ฿{fmt(cardOverview.installmentsMonthlyTotal)}
+                </div>
+                <div className="text-[11px] font-num text-slate-500 mt-1">
+                  {cardOverview.activeInstallmentsCount > 0
+                    ? `${cardOverview.activeInstallmentsCount} รายการที่กำลังผ่อน`
+                    : 'ยังไม่มีรายการผ่อน 0%'}
+                </div>
+              </div>
+            </div>
+
+            {(cardOverview.sharedPct >= 75 || cardOverview.alertCards.length > 0) && (
+              <div
+                className={`px-3.5 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  cardOverview.sharedAvailable < 0 ||
+                  cardOverview.alertCards.some((c) => c.availableLimit < 0)
+                    ? 'bg-rose-50/80 border-rose-200 text-rose-800'
+                    : 'bg-amber-50/80 border-amber-200 text-amber-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span className="font-heading">
+                    {cardOverview.sharedPct >= 75
+                      ? `วงเงินร่วมบัตร 1–3 ใช้ไปแล้ว ${cardOverview.sharedPct.toFixed(0)}% (เหลือ ฿${fmtCompact(
+                          cardOverview.sharedAvailable
+                        )})`
+                      : `มี ${cardOverview.alertCards.length} บัตรที่ใช้วงเงินตั้งแต่ 75% ขึ้นไป`}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {cardOverview.metrics.map((cm) => {
+                const hasLimit = cm.creditLimit > 0;
+                const isOver = hasLimit && cm.availableLimit < 0;
+                const isHigh = hasLimit && !isOver && cm.utilizationPct >= 75;
+                const fillPct = hasLimit ? Math.min(100, Math.max(0, cm.utilizationPct)) : 0;
+
+                return (
+                  <div
+                    key={cm.card.id}
+                    className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/40 flex flex-col justify-between gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-heading font-semibold text-slate-800 truncate">
+                        {cm.card.name}
+                      </span>
+                      {cm.isSharedLimit && (
+                        <span className="text-[10px] font-heading text-slate-400 shrink-0">
+                          ร่วม 1–3
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="flex items-baseline justify-between gap-1 text-[11px] font-num">
+                        <span className="font-semibold text-slate-900">
+                          ใช้ ฿{fmtCompact(cm.usedAmount)}
+                        </span>
+                        <span
+                          className={
+                            isOver
+                              ? 'text-rose-700 font-semibold'
+                              : isHigh
+                              ? 'text-amber-700 font-semibold'
+                              : 'text-slate-500'
+                          }
+                        >
+                          {hasLimit ? `${cm.utilizationPct.toFixed(0)}%` : '—'}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden mt-1">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isOver
+                              ? 'bg-rose-600'
+                              : isHigh
+                              ? 'bg-amber-500'
+                              : 'bg-[#006A63]'
+                          }`}
+                          style={{ width: `${fillPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="text-[10px] font-num text-slate-500 truncate">
+                      {hasLimit
+                        ? isOver
+                          ? `เกิน ฿${fmtCompact(Math.abs(cm.availableLimit))}`
+                          : `เหลือ ฿${fmtCompact(cm.availableLimit)}`
+                        : cm.activeMonthPayment > 0
+                        ? `เดือนนี้ ฿${fmtCompact(cm.activeMonthPayment)}`
+                        : 'ยังไม่ตั้งวงเงิน'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

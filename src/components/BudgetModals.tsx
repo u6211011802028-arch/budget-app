@@ -860,6 +860,8 @@ interface EditExpenseModalProps {
     subCategory?: EssentialSubcategory;
     isPaid: boolean;
     recurringEndMonth?: string;
+    sourceMonth?: string;
+    isCarryOver?: boolean;
   } | null;
   onClose: () => void;
   onSubmit: (data: {
@@ -875,6 +877,7 @@ interface EditExpenseModalProps {
     recurringEndMonth: string;
     recurringMonths: number;
     transferToBlueCard?: boolean;
+    targetMonth?: string;
   }) => void;
 }
 
@@ -1062,11 +1065,13 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
       subCategory:
         category === 'ค่าใช้จ่ายจำเป็น (40%)' ? subCategory : undefined,
       paid: shouldTransferBlueCard ? false : paid,
-      applyFutureMonths,
+      applyFutureMonths: expense.isCarryOver ? false : applyFutureMonths,
       recurringStartMonth: effectiveStartMonth,
       recurringEndMonth: finalEndMonth,
-      recurringMonths: applyFutureMonths ? effectiveMonths : 1,
+      recurringMonths:
+        !expense.isCarryOver && applyFutureMonths ? effectiveMonths : 1,
       transferToBlueCard: shouldTransferBlueCard,
+      targetMonth: expense.sourceMonth || activeMonth,
     });
     onClose();
   };
@@ -1080,7 +1085,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
       <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-heading font-bold text-slate-900">
-            แก้ไขรายการค่าใช้จ่าย · {activeMonth}
+            แก้ไขรายการค่าใช้จ่าย · {expense.isCarryOver && expense.sourceMonth ? `ค้างจาก ${expense.sourceMonth}` : activeMonth}
           </h3>
           <button
             type="button"
@@ -1091,6 +1096,12 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {expense.isCarryOver && expense.sourceMonth && (
+          <div className="mb-3.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-heading text-amber-800">
+            รายการค้างจ่ายยกยอดมาจากเดือน <strong>{expense.sourceMonth}</strong> (การแก้ไขจะอัปเดตยอดค้างจ่ายของเดือนนั้น)
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
@@ -1242,30 +1253,32 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
             </div>
           )}
 
-          <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={applyFutureMonths}
-              onChange={(e) => {
-                const checked = e.target.checked;
-                setApplyFutureMonths(checked);
-                if (checked) {
-                  setRecurringMode('split');
-                  const startM = recurringStartMonth || activeMonth;
-                  setRecurringStartMonth(startM);
-                  const defaultN = parsedDuration >= 1 ? parsedDuration : 3;
-                  setDurationMonths(String(defaultN));
-                  syncEndMonthForDuration(startM, defaultN);
-                } else {
-                  setRecurringMode('split');
-                }
-              }}
-              className="w-4 h-4 accent-[#006A63] rounded"
-            />
-            <span>ผ่อนรายเดือน / ทำซ้ำทุกเดือน</span>
-          </label>
+          {!expense.isCarryOver && (
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={applyFutureMonths}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setApplyFutureMonths(checked);
+                  if (checked) {
+                    setRecurringMode('split');
+                    const startM = recurringStartMonth || activeMonth;
+                    setRecurringStartMonth(startM);
+                    const defaultN = parsedDuration >= 1 ? parsedDuration : 3;
+                    setDurationMonths(String(defaultN));
+                    syncEndMonthForDuration(startM, defaultN);
+                  } else {
+                    setRecurringMode('split');
+                  }
+                }}
+                className="w-4 h-4 accent-[#006A63] rounded"
+              />
+              <span>ผ่อนรายเดือน / ทำซ้ำทุกเดือน</span>
+            </label>
+          )}
 
-          {applyFutureMonths && (
+          {!expense.isCarryOver && applyFutureMonths && (
             <div className="ml-6 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
               {/* 0% Installment Split (Default) vs Fixed Monthly */}
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-lg">
