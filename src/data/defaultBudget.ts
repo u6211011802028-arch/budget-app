@@ -900,6 +900,11 @@ export function getMonthIncome(state: BudgetState, month: string) {
   const salaryNet14 = salary - effectiveProvidentFund;
   const salaryNet29 = salary29 - effectiveSocialSecurity;
   const salaryNetTotal = salaryNet14 + salaryNet29;
+  const manualActualRemaining =
+    typeof inc.manualActualRemaining === 'number' &&
+    Number.isFinite(inc.manualActualRemaining)
+      ? inc.manualActualRemaining
+      : null;
   return {
     salary,
     salary29,
@@ -917,6 +922,85 @@ export function getMonthIncome(state: BudgetState, month: string) {
     effectiveProvidentFund,
     deductionsTotal,
     total: grossTotal - deductionsTotal,
+    manualActualRemaining,
+  };
+}
+
+export interface NextPaydayPlan {
+  daysUntilPayday: number;
+  targetDay: 14 | 29;
+  targetDateLabel: string;
+  todayLabel: string;
+}
+
+export function computeNextPaydayPlan(
+  now: Date = new Date(),
+  targetCycle: 'auto' | '14' | '29' = 'auto'
+): NextPaydayPlan {
+  const thaiMonths = [
+    'ม.ค.',
+    'ก.พ.',
+    'มี.ค.',
+    'เม.ย.',
+    'พ.ค.',
+    'มิ.ย.',
+    'ก.ค.',
+    'ส.ค.',
+    'ก.ย.',
+    'ต.ค.',
+    'พ.ย.',
+    'ธ.ค.',
+  ];
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const d = now.getDate();
+  const todayMidnight = new Date(y, m, d);
+
+  let targetYear = y;
+  let targetMonth = m;
+  let targetDay: 14 | 29 = 14;
+
+  if (targetCycle === '14') {
+    targetDay = 14;
+    if (d >= 14) {
+      targetMonth += 1;
+    }
+  } else if (targetCycle === '29') {
+    targetDay = 29;
+    if (d >= 29) {
+      targetMonth += 1;
+    }
+  } else {
+    if (d < 14) {
+      targetDay = 14;
+    } else if (d < 29) {
+      targetDay = 29;
+    } else {
+      targetDay = 14;
+      targetMonth += 1;
+    }
+  }
+
+  const normalizedMonthDate = new Date(targetYear, targetMonth, 1);
+  const actualYear = normalizedMonthDate.getFullYear();
+  const actualMonth = normalizedMonthDate.getMonth();
+  const lastDayOfTargetMonth = new Date(actualYear, actualMonth + 1, 0).getDate();
+  const actualPaydayDateNum = Math.min(targetDay, lastDayOfTargetMonth);
+  const targetMidnight = new Date(actualYear, actualMonth, actualPaydayDateNum);
+
+  const diffDays = Math.max(
+    1,
+    Math.round((targetMidnight.getTime() - todayMidnight.getTime()) / 86400000)
+  );
+
+  const todayBeShort = String((y + 543) % 100).padStart(2, '0');
+  const targetBeShort = String((actualYear + 543) % 100).padStart(2, '0');
+
+  return {
+    daysUntilPayday: diffDays,
+    targetDay,
+    targetDateLabel: `${actualPaydayDateNum} ${thaiMonths[actualMonth]} ${targetBeShort}`,
+    todayLabel: `${d} ${thaiMonths[m]} ${todayBeShort}`,
   };
 }
 

@@ -10,6 +10,7 @@ import {
   isFuelExpenseInput,
   resolveEssentialSubcategory,
 } from '../data/defaultBudget';
+import { ActualRemainingPlanner } from './ActualRemainingPlanner';
 
 interface TransactionsViewProps {
   state: BudgetState;
@@ -19,6 +20,7 @@ interface TransactionsViewProps {
     providentFund: number,
     applyFutureMonths: boolean
   ) => void;
+  onUpdateManualActualRemaining: (amount: number | null) => void;
   onEditExtraIncome: (index: number, item: ExtraIncomeItem) => void;
   onDeleteExtraIncome: (index: number) => void;
   onTogglePaid: (expenseId: number) => void;
@@ -33,6 +35,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   state,
   onUpdateBaseIncome,
   onUpdatePayrollDeductions,
+  onUpdateManualActualRemaining,
   onEditExtraIncome,
   onDeleteExtraIncome,
   onTogglePaid,
@@ -54,6 +57,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const totalExpense = exps.reduce((s, e) => s + e.amount, 0);
   const paidTotal = exps.filter((e) => e.isPaid).reduce((s, e) => s + e.amount, 0);
   const unpaidTotal = exps.filter((e) => !e.isPaid).reduce((s, e) => s + e.amount, 0);
+  const netRemaining = incData.total - totalExpense;
+  const cashInHandNow = incData.total - paidTotal;
+  const effectiveRemaining =
+    incData.manualActualRemaining !== null
+      ? incData.manualActualRemaining
+      : netRemaining;
 
   const filteredExps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -81,6 +90,89 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   return (
     <section className="space-y-6">
+      {/* Top Monthly Summary Strip (always visible without scrolling) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl p-4 border border-slate-200">
+          <div className="text-xs font-heading text-slate-500">
+            รายรับสุทธิ · {m}
+          </div>
+          <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-1">
+            ฿{fmt(incData.total)}
+          </div>
+          <div className="text-[11px] font-heading text-slate-500 mt-1">
+            รวมเงินเดือน, OT และรายรับพิเศษหลังหักประจำ
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl p-4 border border-slate-200">
+          <div className="text-xs font-heading text-slate-500">
+            รายจ่ายรวม · {m}
+          </div>
+          <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-1">
+            ฿{fmt(totalExpense)}
+          </div>
+          <div className="text-[11px] font-num text-slate-500 mt-1">
+            จ่ายแล้ว ฿{fmt(paidTotal)} · รอชำระ ฿{fmt(unpaidTotal)}
+          </div>
+        </div>
+
+        <div
+          className={`rounded-xl p-4 border ${
+            effectiveRemaining < 0
+              ? 'bg-orange-50/80 border-orange-300'
+              : 'bg-[#E6F3F2]/80 border-[#006A63]/35'
+          }`}
+        >
+          <div
+            className={`text-xs font-heading font-semibold ${
+              effectiveRemaining < 0 ? 'text-orange-800' : 'text-[#006A63]'
+            }`}
+          >
+            เงินเหลือใช้จริง · {m}
+          </div>
+          <div
+            className={`text-xl sm:text-2xl font-num font-bold mt-1 ${
+              effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#006A63]'
+            }`}
+          >
+            {effectiveRemaining < 0 ? '-฿' : '+฿'}
+            {fmt(Math.abs(effectiveRemaining))}
+          </div>
+          <div className="text-[11px] font-heading text-slate-600 mt-1">
+            {incData.manualActualRemaining !== null
+              ? `ระบุยอดเอง · ในระบบ ฿${fmt(netRemaining)}`
+              : 'รายรับสุทธิ − รายจ่ายทั้งหมดในเดือนนี้'}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl p-4 border border-slate-200">
+          <div className="text-xs font-heading text-slate-500">
+            คงเหลือในมือตอนนี้ · {m}
+          </div>
+          <div
+            className={`text-xl sm:text-2xl font-num font-bold mt-1 ${
+              cashInHandNow < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+            }`}
+          >
+            {cashInHandNow < 0 ? '-฿' : '฿'}
+            {fmt(Math.abs(cashInHandNow))}
+          </div>
+          <div className="text-[11px] font-heading text-slate-500 mt-1">
+            หักเฉพาะรายการที่ติ๊กชำระแล้ว ({exps.filter((e) => e.isPaid).length}/{exps.length} บิล)
+          </div>
+        </div>
+      </div>
+
+      {/* Editable Actual Remaining & Next Payday (14 / 29) Planner */}
+      <ActualRemainingPlanner
+        month={m}
+        calculatedNet={netRemaining}
+        calculatedCashInHand={cashInHandNow}
+        unpaidTotal={unpaidTotal}
+        manualActualRemaining={incData.manualActualRemaining}
+        onUpdateManualActualRemaining={onUpdateManualActualRemaining}
+      />
+
       {/* Income Section */}
       <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
@@ -416,7 +508,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         </div>
 
         {/* Summary Strip (unboxed hairline grid) */}
-        <div className="grid grid-cols-3 gap-4 py-3 px-4 mb-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 py-3 px-4 mb-4 rounded-lg bg-slate-50 border border-slate-200">
           <div>
             <div className="text-xs text-slate-500 font-heading">ยอดรวมเดือนนี้</div>
             <div className="text-base sm:text-lg font-num font-bold text-slate-900">
@@ -433,6 +525,27 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <div className="text-xs text-amber-700 font-heading">รอชำระ</div>
             <div className="text-base sm:text-lg font-num font-bold text-amber-700">
               ฿{fmt(unpaidTotal)}
+            </div>
+          </div>
+          <div>
+            <div
+              className={`text-xs font-heading ${
+                netRemaining < 0 ? 'text-orange-700' : 'text-[#006A63]'
+              }`}
+            >
+              เงินเหลือใช้จริง · {m}
+            </div>
+            <div
+              className={`text-base sm:text-lg font-num font-bold ${
+                netRemaining < 0 ? 'text-orange-700' : 'text-[#006A63]'
+              }`}
+            >
+              {netRemaining < 0 ? '-฿' : '+฿'}
+              {fmt(Math.abs(netRemaining))}
+            </div>
+            <div className="text-[11px] font-num text-slate-500 mt-0.5">
+              คงเหลือในมือ (หักที่จ่ายแล้ว): {cashInHandNow < 0 ? '-฿' : '฿'}
+              {fmt(Math.abs(cashInHandNow))}
             </div>
           </div>
         </div>

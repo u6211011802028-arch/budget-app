@@ -177,7 +177,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
 
               <tr className="border-t-2 border-slate-200">
                 <td className="py-3 px-3 font-heading font-bold text-slate-900 whitespace-nowrap">
-                  กระแสเงินสดสุทธิ
+                  เงินเหลือใช้จริง (รับ − จ่าย)
                 </td>
                 {state.months.map((mon, idx) => {
                   const net = monthIncomeTotals[idx] - monthExpenseTotals[idx];

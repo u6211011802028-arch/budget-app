@@ -104,21 +104,91 @@ export async function fetchSheetValues(
   return Array.isArray(data.values) ? data.values : [];
 }
 
+export async function tagSpreadsheetAsBudgetApp(
+  accessToken: string,
+  spreadsheetId: string
+): Promise<void> {
+  try {
+    await googleFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+        spreadsheetId
+      )}?fields=id`,
+      accessToken,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          appProperties: { thaiBudgetApp: '1' },
+        }),
+      }
+    );
+  } catch {
+    // Non-fatal: Drive file may be read-only or metadata-only
+  }
+}
+
 export async function findLatestBudgetSpreadsheet(
   accessToken: string
 ): Promise<{ id: string; name: string } | null> {
   try {
-    const q = encodeURIComponent(
+    // 1. Prefer spreadsheets explicitly tagged by this app (even if user renamed the file)
+    const qTagged = encodeURIComponent(
+      "mimeType='application/vnd.google-apps.spreadsheet' and appProperties has { key='thaiBudgetApp' and value='1' } and trashed=false"
+    );
+    const taggedData = await googleFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${qTagged}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name)`,
+      accessToken
+    ).catch(() => null);
+    const taggedFirst = Array.isArray(taggedData?.files)
+      ? taggedData.files[0]
+      : null;
+    if (taggedFirst?.id) {
+      return { id: taggedFirst.id, name: taggedFirst.name || 'แผนการเงิน' };
+    }
+
+    // 2. Fallback to spreadsheets containing 'แผนการเงิน'
+    const qNamed = encodeURIComponent(
       "mimeType='application/vnd.google-apps.spreadsheet' and name contains 'แผนการเงิน' and trashed=false"
     );
-    const data = await googleFetch(
-      `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name)`,
+    const namedData = await googleFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${qNamed}&orderBy=modifiedTime desc&pageSize=1&fields=files(id,name)`,
       accessToken
-    );
-    const first = Array.isArray(data.files) ? data.files[0] : null;
-    if (first?.id) {
-      return { id: first.id, name: first.name || 'แผนการเงิน' };
+    ).catch(() => null);
+    const namedFirst = Array.isArray(namedData?.files)
+      ? namedData.files[0]
+      : null;
+    if (namedFirst?.id) {
+      return { id: namedFirst.id, name: namedFirst.name || 'แผนการเงิน' };
     }
+
+    // 3. Fallback to most recently modified spreadsheets that match our template tab structure
+    const qAny = encodeURIComponent(
+      "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false"
+    );
+    const recentData = await googleFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${qAny}&orderBy=modifiedTime desc&pageSize=5&fields=files(id,name)`,
+      accessToken
+    ).catch(() => null);
+    const recentFiles: { id: string; name: string }[] = Array.isArray(
+      recentData?.files
+    )
+      ? recentData.files
+      : [];
+    for (const f of recentFiles) {
+      if (!f?.id) continue;
+      const meta = await fetchSpreadsheetMeta(accessToken, f.id).catch(
+        () => null
+      );
+      if (!meta) continue;
+      const titles = new Set(meta.sheets.map((s) => s.title));
+      if (
+        titles.has('รายจ่าย-40-30-20-10') ||
+        titles.has('รายรับประจำเดือน') ||
+        titles.has('ตั้งค่าระบบ')
+      ) {
+        return { id: f.id, name: f.name || meta.title };
+      }
+    }
+
     return null;
   } catch {
     return null;
@@ -484,6 +554,11 @@ function mergeIncomeTabRows(
       h.includes('pvd') ||
       h.includes('provident')
   );
+  const manualRemainingCol = incHeader.findIndex(
+    (h) =>
+      (h.includes('เหลือใช้จริง') || h.includes('manual')) &&
+      (h.includes('ระบุเอง') || h.includes('กำหนดเอง') || h.includes('manual'))
+  );
 
   incomeTabRows.slice(1).forEach((row) => {
     const mLabel = normalizeMonthLabel(row[mCol >= 0 ? mCol : 0] || '');
@@ -503,6 +578,18 @@ function mergeIncomeTabRows(
     if (sideCol >= 0) incomes[mLabel].side = parseNumericCell(row[sideCol]);
     if (ssoCol >= 0) incomes[mLabel].socialSecurity = Math.max(0, parseNumericCell(row[ssoCol]));
     if (pvdCol >= 0) incomes[mLabel].providentFund = Math.max(0, parseNumericCell(row[pvdCol]));
+    if (manualRemainingCol >= 0) {
+      const rawManual = String(row[manualRemainingCol] ?? '').trim();
+      if (rawManual === '' || rawManual === '-') {
+        incomes[mLabel].manualActualRemaining = null;
+      } else {
+        const cleaned = rawManual.replace(/[,฿\s]/g, '');
+        const parsedManual = Number(cleaned);
+        incomes[mLabel].manualActualRemaining = Number.isFinite(parsedManual)
+          ? parsedManual
+          : null;
+      }
+    }
 
     let parsedExtrasFromJson = false;
     if (extraJsonCol >= 0) {
@@ -1119,6 +1206,10 @@ export async function writeBudgetStateToTabs(
       'รายได้เสริม',
       'รายรับพิเศษ',
       'รายรับสุทธิรวม',
+      'รายจ่ายรวมเดือนนี้',
+      'เงินเหลือใช้จริง (คำนวณรับ-จ่าย)',
+      'เงินเหลือใช้จริง (ระบุเอง)',
+      'คงเหลือในมือ (หักที่จ่ายแล้ว)',
       'รายละเอียดรายรับพิเศษ (JSON)',
     ];
     const incomeRows = state.months.map((m) => {
@@ -1141,6 +1232,21 @@ export async function writeBudgetStateToTabs(
       const net14 = sal14 - effectivePvd;
       const net29 = sal29 - effectiveSso;
       const netInc = net14 + net29 + side + extraSum;
+      const monthExpTotal = state.expenses.reduce(
+        (sum, exp) => sum + (Number(exp.amounts?.[m]) || 0),
+        0
+      );
+      const monthPaidTotal = state.expenses.reduce(
+        (sum, exp) => sum + (exp.paid?.[m] ? Number(exp.amounts?.[m]) || 0 : 0),
+        0
+      );
+      const actualRemaining = Math.round((netInc - monthExpTotal) * 100) / 100;
+      const manualRemainingCell =
+        typeof inc.manualActualRemaining === 'number' &&
+        Number.isFinite(inc.manualActualRemaining)
+          ? Math.round(inc.manualActualRemaining * 100) / 100
+          : '';
+      const cashInHand = Math.round((netInc - monthPaidTotal) * 100) / 100;
       return [
         m,
         sal14,
@@ -1152,6 +1258,10 @@ export async function writeBudgetStateToTabs(
         side,
         extraSum,
         netInc,
+        Math.round(monthExpTotal * 100) / 100,
+        actualRemaining,
+        manualRemainingCell,
+        cashInHand,
         JSON.stringify(inc.extras || []),
       ];
     });

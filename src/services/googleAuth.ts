@@ -20,6 +20,7 @@ export const SCOPES = [
 ];
 
 const TOKEN_STORAGE_KEY = 'google_oauth_token_cache_v1';
+const USER_PROFILE_KEY = 'google_user_hint_v1';
 const DEFAULT_TOKEN_TTL_SEC = 3600;
 const EXPIRY_SAFETY_BUFFER_MS = 60 * 1000;
 
@@ -67,6 +68,16 @@ function saveTokenToStorage(
       email: user?.email ?? null,
     };
     localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(payload));
+    if (user?.email) {
+      localStorage.setItem(
+        USER_PROFILE_KEY,
+        JSON.stringify({
+          uid: user.uid,
+          email: user.email,
+          displayName: user.displayName ?? null,
+        })
+      );
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -116,6 +127,28 @@ if (initialStored) {
   cachedExpiresAt = initialStored.expiresAt;
 }
 
+function loadUserHintFromStorage(): {
+  uid?: string;
+  email: string | null;
+  displayName: string | null;
+} | null {
+  try {
+    const raw = localStorage.getItem(USER_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.email === 'string') {
+      return {
+        uid: parsed.uid,
+        email: parsed.email,
+        displayName: parsed.displayName ?? null,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export const getStoredUserProfile = (): {
   displayName: string | null;
   email: string | null;
@@ -131,6 +164,13 @@ export const getStoredUserProfile = (): {
     return {
       displayName: auth.currentUser.displayName ?? null,
       email: auth.currentUser.email ?? null,
+    };
+  }
+  const hint = loadUserHintFromStorage();
+  if (hint) {
+    return {
+      displayName: hint.displayName,
+      email: hint.email,
     };
   }
   return null;
@@ -172,12 +212,13 @@ export const refreshAccessTokenSilently = async (
 
   silentRefreshInFlight = (async () => {
     const clientId = (firebaseConfig as any)?.oAuthClientId as string | undefined;
-    const email = hintEmail ?? auth.currentUser?.email;
+    const email =
+      hintEmail ?? auth.currentUser?.email ?? loadUserHintFromStorage()?.email;
     if (!clientId || !email) {
       return null;
     }
 
-    const oauth2 = await waitForGisOAuth2(1500);
+    const oauth2 = await waitForGisOAuth2(5000);
     if (!oauth2) {
       return null;
     }
@@ -189,7 +230,7 @@ export const refreshAccessTokenSilently = async (
           settled = true;
           resolve(null);
         }
-      }, 4000);
+      }, 4500);
 
       const finish = (token: string | null) => {
         if (settled) return;
@@ -202,7 +243,7 @@ export const refreshAccessTokenSilently = async (
         const tokenClient = oauth2.initTokenClient({
           client_id: clientId,
           scope: SCOPES.join(' '),
-          hint: email,
+          login_hint: email,
           callback: (resp: any) => {
             if (resp?.error || !resp?.access_token) {
               finish(null);
@@ -307,9 +348,11 @@ export const googleSignIn = async (): Promise<{
 
     const activeProvider = new GoogleAuthProvider();
     SCOPES.forEach((scope) => activeProvider.addScope(scope));
-    if (auth.currentUser?.email) {
+    const hintEmail =
+      auth.currentUser?.email ?? loadUserHintFromStorage()?.email;
+    if (hintEmail) {
       activeProvider.setCustomParameters({
-        login_hint: auth.currentUser.email,
+        login_hint: hintEmail,
       });
     } else {
       activeProvider.setCustomParameters({
@@ -365,4 +408,9 @@ export const clearCachedToken = () => {
 export const logout = async (): Promise<void> => {
   await auth.signOut();
   removeTokenFromStorage();
+  try {
+    localStorage.removeItem(USER_PROFILE_KEY);
+  } catch {
+    // ignore
+  }
 };

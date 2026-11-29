@@ -55,6 +55,7 @@ import {
   findLatestBudgetSpreadsheet,
   openGooglePicker,
   parseGoogleSheetsToBudget,
+  tagSpreadsheetAsBudgetApp,
   writeBudgetStateToTabs,
 } from './services/googleSheets';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
@@ -498,6 +499,8 @@ export default function App() {
         if (!meta.sheets.length) {
           throw new Error('ไม่พบแผ่นงาน (Sheet Tab) ในไฟล์สเปรดชีตนี้');
         }
+        reconnectAttemptedIdRef.current = meta.spreadsheetId;
+        void tagSpreadsheetAsBudgetApp(activeToken, meta.spreadsheetId);
 
         const existingPref = loadSheetPref();
         const previousId =
@@ -730,6 +733,7 @@ export default function App() {
   );
 
   const hasAutoReconnectedRef = useRef(false);
+  const reconnectAttemptedIdRef = useRef<string | null>(null);
 
   // Initialize Firebase Auth state listener
   useEffect(() => {
@@ -742,6 +746,7 @@ export default function App() {
           hasAutoReconnectedRef.current = true;
           const savedPref = loadSheetPref();
           if (savedPref?.spreadsheetId) {
+            reconnectAttemptedIdRef.current = savedPref.spreadsheetId;
             await connectToSpreadsheet(
               savedPref.spreadsheetId,
               savedPref.selectedSheetTitle,
@@ -754,6 +759,7 @@ export default function App() {
           } else {
             const discovered = await findLatestBudgetSpreadsheet(token);
             if (discovered?.id) {
+              reconnectAttemptedIdRef.current = discovered.id;
               await connectToSpreadsheet(discovered.id, undefined, {
                 pullFromSheet: !hasDirtyLocalEdits(),
                 isNewFile: false,
@@ -766,10 +772,44 @@ export default function App() {
         setUser(existingUser);
         setNeedsAuth(true);
         hasAutoReconnectedRef.current = false;
+        reconnectAttemptedIdRef.current = null;
       }
     );
     return () => unsubscribe();
   }, [connectToSpreadsheet]);
+
+  // Fallback auto-reconnect if auth is valid and a saved sheet is bound but not yet connected
+  useEffect(() => {
+    if (
+      needsAuth ||
+      sheetConn ||
+      !savedSheetPref?.spreadsheetId ||
+      isSyncing ||
+      isLoggingIn
+    ) {
+      return;
+    }
+    if (reconnectAttemptedIdRef.current === savedSheetPref.spreadsheetId) {
+      return;
+    }
+    reconnectAttemptedIdRef.current = savedSheetPref.spreadsheetId;
+    void connectToSpreadsheet(
+      savedSheetPref.spreadsheetId,
+      savedSheetPref.selectedSheetTitle,
+      {
+        autoRefreshOverride: savedSheetPref.autoRefreshSec,
+        pullFromSheet: !hasDirtyLocalEdits(),
+        isNewFile: false,
+      }
+    );
+  }, [
+    needsAuth,
+    sheetConn,
+    savedSheetPref,
+    isSyncing,
+    isLoggingIn,
+    connectToSpreadsheet,
+  ]);
 
   // Proactive silent token refresh before the 1-hour OAuth token expires
   useEffect(() => {
@@ -851,6 +891,7 @@ export default function App() {
       const savedPref = loadSheetPref();
       if (savedPref?.spreadsheetId) {
         hasAutoReconnectedRef.current = true;
+        reconnectAttemptedIdRef.current = savedPref.spreadsheetId;
         await connectToSpreadsheet(
           savedPref.spreadsheetId,
           savedPref.selectedSheetTitle,
@@ -864,6 +905,7 @@ export default function App() {
         const discovered = await findLatestBudgetSpreadsheet(result.accessToken);
         if (discovered?.id) {
           hasAutoReconnectedRef.current = true;
+          reconnectAttemptedIdRef.current = discovered.id;
           await connectToSpreadsheet(discovered.id, undefined, {
             pullFromSheet: !hasDirtyLocalEdits(),
             isNewFile: false,
@@ -881,6 +923,8 @@ export default function App() {
     await logout();
     setUser(null);
     setNeedsAuth(true);
+    hasAutoReconnectedRef.current = false;
+    reconnectAttemptedIdRef.current = null;
     setSyncBannerMsg(null);
   };
 
@@ -916,6 +960,8 @@ export default function App() {
   const handleDisconnectSheet = () => {
     setSheetConn(null);
     setSavedSheetPref(null);
+    hasAutoReconnectedRef.current = false;
+    reconnectAttemptedIdRef.current = null;
     localStorage.removeItem(SHEET_PREF_KEY);
     setSyncBannerMsg(null);
     setSyncError(null);
@@ -1274,6 +1320,31 @@ export default function App() {
         incomes: {
           ...prev.incomes,
           [m]: { ...existing, salary, salary29, side },
+        },
+      };
+    });
+  };
+
+  const handleUpdateManualActualRemaining = (amount: number | null) => {
+    setState((prev) => {
+      const m = prev.activeMonth;
+      const existing = prev.incomes[m] || {
+        salary: 0,
+        salary29: 0,
+        side: 0,
+        extras: [],
+        socialSecurity: 0,
+        providentFund: 0,
+      };
+      const cleanVal =
+        typeof amount === 'number' && Number.isFinite(amount)
+          ? Math.round(amount * 100) / 100
+          : null;
+      return {
+        ...prev,
+        incomes: {
+          ...prev.incomes,
+          [m]: { ...existing, manualActualRemaining: cleanVal },
         },
       };
     });
@@ -1997,6 +2068,8 @@ export default function App() {
       setSyncError(null);
       try {
         const meta = await createBudgetTemplateSpreadsheet(token, state);
+        reconnectAttemptedIdRef.current = meta.spreadsheetId;
+        void tagSpreadsheetAsBudgetApp(token, meta.spreadsheetId);
         const nowTime = formatSyncTimestamp();
         lastSyncedSnapshotRef.current = syncPayloadKeyRef.current;
         setDirtyLocalEdits(false);
@@ -2311,14 +2384,61 @@ export default function App() {
                 />
               </div>
             ) : !sheetConn ? (
-              <button
-                type="button"
-                onClick={() => setIsSheetsModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs sm:text-sm font-heading font-semibold whitespace-nowrap transition"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>เลือก / สร้าง Google Sheet</span>
-              </button>
+              savedSheetPref ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSheetsModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-heading font-medium text-slate-800 max-w-[200px] transition"
+                    title={`เปลี่ยนไฟล์หรือแท็บ (${savedSheetPref.spreadsheetTitle || 'Google Sheets'})`}
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
+                    <span className="truncate">
+                      {savedSheetPref.spreadsheetTitle || 'Google Sheets'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      reconnectAttemptedIdRef.current = savedSheetPref.spreadsheetId;
+                      void connectToSpreadsheet(
+                        savedSheetPref.spreadsheetId,
+                        savedSheetPref.selectedSheetTitle,
+                        {
+                          autoRefreshOverride: savedSheetPref.autoRefreshSec,
+                          pullFromSheet: !hasDirtyLocalEdits(),
+                          isNewFile: false,
+                        }
+                      );
+                    }}
+                    disabled={isSyncing}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {isSyncing ? 'กำลังเชื่อมต่อ...' : 'เชื่อมต่อ & ดึงข้อมูล'}
+                    </span>
+                  </button>
+
+                  {savedSheetPref.lastSyncedAt && (
+                    <span className="text-xs text-slate-500 whitespace-nowrap">
+                      บันทึกล่าสุด {savedSheetPref.lastSyncedAt}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsSheetsModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs sm:text-sm font-heading font-semibold whitespace-nowrap transition"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>เลือก / สร้าง Google Sheet</span>
+                </button>
+              )
             ) : (
               <>
                 <button
@@ -2433,6 +2553,7 @@ export default function App() {
             onSwitchToTransactions={() => handleTabChange('transactions')}
             onSwitchToCards={() => handleTabChange('cards')}
             onUpdateTargetPercentages={handleUpdateTargetPercentages}
+            onUpdateManualActualRemaining={handleUpdateManualActualRemaining}
             onSelectMonth={handleMonthChange}
           />
         )}
@@ -2442,6 +2563,7 @@ export default function App() {
             state={state}
             onUpdateBaseIncome={handleUpdateBaseIncome}
             onUpdatePayrollDeductions={handleUpdatePayrollDeductions}
+            onUpdateManualActualRemaining={handleUpdateManualActualRemaining}
             onEditExtraIncome={(index, item) =>
               setEditingExtraIncome({ index, name: item.name, amount: item.amount })
             }

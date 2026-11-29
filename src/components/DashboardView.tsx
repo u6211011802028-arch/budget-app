@@ -43,6 +43,7 @@ import {
   resolveEssentialSubcategory,
   resolveTargetPercentages,
 } from '../data/defaultBudget';
+import { ActualRemainingPlanner } from './ActualRemainingPlanner';
 
 interface DashboardViewProps {
   state: BudgetState;
@@ -51,6 +52,7 @@ interface DashboardViewProps {
   onSwitchToTransactions: () => void;
   onSwitchToCards?: () => void;
   onUpdateTargetPercentages: (next: TargetPercentages) => void;
+  onUpdateManualActualRemaining: (amount: number | null) => void;
   onSelectMonth?: (month: string) => void;
 }
 
@@ -63,6 +65,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSwitchToTransactions,
   onSwitchToCards,
   onUpdateTargetPercentages,
+  onUpdateManualActualRemaining,
   onSelectMonth,
 }) => {
   const [proportionBasis, setProportionBasis] = useState<'income' | 'expense'>('income');
@@ -138,6 +141,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     [exps]
   );
   const paidExps = useMemo(() => exps.filter((e) => e.isPaid), [exps]);
+  const paidTotal = useMemo(
+    () => paidExps.reduce((sum, e) => sum + e.amount, 0),
+    [paidExps]
+  );
   const unpaidExps = useMemo(() => exps.filter((e) => !e.isPaid), [exps]);
   const unpaidTotal = useMemo(
     () => unpaidExps.reduce((sum, e) => sum + e.amount, 0),
@@ -145,6 +152,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
 
   const net = incData.total - totalExpense;
+  const cashInHandNow = incData.total - paidTotal;
+  const effectiveRemaining =
+    incData.manualActualRemaining !== null
+      ? incData.manualActualRemaining
+      : net;
   const expPct = incData.total > 0 ? (totalExpense / incData.total) * 100 : 0;
 
   const blueCardFuelInMonth = useMemo(() => {
@@ -622,18 +634,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* Net Cashflow */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
+        {/* Actual Monthly Remaining Cash */}
+        <div
+          className={`rounded-xl p-5 border ${
+            effectiveRemaining < 0
+              ? 'bg-orange-50/50 border-orange-300'
+              : 'bg-[#E6F3F2]/55 border-[#006A63]/35'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-heading font-medium text-slate-500">
-              กระแสเงินสดสุทธิ
+            <span
+              className={`text-xs font-heading font-semibold ${
+                effectiveRemaining < 0 ? 'text-orange-800' : 'text-[#006A63]'
+              }`}
+            >
+              เงินเหลือใช้จริง · {m}
             </span>
             <span
               className={`inline-flex items-center gap-1 text-xs font-heading font-semibold ${
-                net < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+                effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#0F766E]'
               }`}
             >
-              {net < 0 ? (
+              {effectiveRemaining < 0 ? (
                 <>
                   <TrendingDown className="w-3.5 h-3.5" />
                   <span>ติดลบ</span>
@@ -641,21 +663,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ) : (
                 <>
                   <TrendingUp className="w-3.5 h-3.5" />
-                  <span>เป็นบวก</span>
+                  <span>เหลือใช้</span>
                 </>
               )}
             </span>
           </div>
           <div
             className={`text-2xl sm:text-3xl font-num font-bold mt-2 ${
-              net < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+              effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#0F766E]'
             }`}
           >
-            {net < 0 ? '-฿' : '+฿'}
-            {fmt(Math.abs(net))}
+            {effectiveRemaining < 0 ? '-฿' : '+฿'}
+            {fmt(Math.abs(effectiveRemaining))}
           </div>
-          <div className="text-xs text-slate-500 mt-2">
-            รายรับหักรายจ่ายทั้งหมดในเดือนนี้
+          <div className="text-xs font-num text-slate-500 mt-2">
+            {incData.manualActualRemaining !== null
+              ? `ระบุยอดเอง · คำนวณในระบบ ฿${fmt(net)}`
+              : `ในมือตอนนี้ (หักที่จ่ายแล้ว): ${cashInHandNow < 0 ? '-฿' : '฿'}${fmt(Math.abs(cashInHandNow))}`}
           </div>
         </div>
 
@@ -683,17 +707,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
+      {/* Editable Actual Remaining & Next Payday (14 / 29) Planner */}
+      <ActualRemainingPlanner
+        month={m}
+        calculatedNet={net}
+        calculatedCashInHand={cashInHandNow}
+        unpaidTotal={unpaidTotal}
+        manualActualRemaining={incData.manualActualRemaining}
+        onUpdateManualActualRemaining={onUpdateManualActualRemaining}
+      />
+
       {/* Monthly Net Summary & Current vs Previous Month Comparison Card */}
       <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-              สรุปยอดสุทธิรายเดือนและเปรียบเทียบเดือนก่อนหน้า
+              สรุปเงินเหลือใช้จริงรายเดือนและเปรียบเทียบเดือนก่อนหน้า
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {monthlyNetComparison.prev
-                ? `เปรียบเทียบยอดสุทธิ (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} กับ ${monthlyNetComparison.prev.month}`
-                : `ยอดสุทธิ (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} และภาพรวมทุกเดือนในแผน`}
+                ? `เปรียบเทียบเงินเหลือใช้จริง (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} กับ ${monthlyNetComparison.prev.month}`
+                : `เงินเหลือใช้จริง (รายรับรวมหักค่าใช้จ่าย) เดือน ${monthlyNetComparison.curr.month} และภาพรวมทุกเดือนในแผน`}
             </p>
           </div>
           {monthlyNetComparison.prev && monthlyNetComparison.netDiff !== null && (
@@ -713,10 +747,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ) : null}
               <span>
                 {monthlyNetComparison.netDiff > 0
-                  ? `เดือนนี้เหลือสุทธิเพิ่มขึ้น +฿${fmt(monthlyNetComparison.netDiff)}`
+                  ? `เดือนนี้เหลือใช้จริงเพิ่มขึ้น +฿${fmt(monthlyNetComparison.netDiff)}`
                   : monthlyNetComparison.netDiff < 0
-                  ? `เดือนนี้เหลือสุทธิลดลง -฿${fmt(Math.abs(monthlyNetComparison.netDiff))}`
-                  : 'ยอดสุทธิเท่ากับเดือนก่อนหน้า'}
+                  ? `เดือนนี้เหลือใช้จริงลดลง -฿${fmt(Math.abs(monthlyNetComparison.netDiff))}`
+                  : 'เงินเหลือใช้จริงเท่ากับเดือนก่อนหน้า'}
               </span>
             </div>
           )}
@@ -728,7 +762,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="p-4 bg-[#E6F3F2]/40">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-heading font-semibold text-[#006A63]">
-                เดือนปัจจุบัน · {monthlyNetComparison.curr.month}
+                เงินเหลือใช้จริง · {monthlyNetComparison.curr.month}
               </span>
               <span className="text-[11px] font-heading text-slate-500">
                 รายรับ − รายจ่าย
@@ -747,6 +781,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="mt-2 pt-2 border-t border-slate-200/70 flex items-center justify-between text-xs font-num text-slate-600 gap-2">
               <span>รับ ฿{fmtCompact(monthlyNetComparison.curr.รายรับ)}</span>
               <span>จ่าย ฿{fmtCompact(monthlyNetComparison.curr.รายจ่าย)}</span>
+            </div>
+            <div className="mt-1 text-[11px] font-num text-slate-500">
+              คงเหลือในมือ (หักที่จ่ายแล้ว): {cashInHandNow < 0 ? '-฿' : '฿'}
+              {fmt(Math.abs(cashInHandNow))}
             </div>
           </div>
 

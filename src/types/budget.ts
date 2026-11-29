@@ -19,6 +19,7 @@ export interface MonthIncome {
   extras: ExtraIncomeItem[];
   socialSecurity?: number;
   providentFund?: number;
+  manualActualRemaining?: number | null;
 }
 
 export type EssentialSubcategory =
