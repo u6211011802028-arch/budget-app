@@ -373,15 +373,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Monthly Trend Data for Real-time ComposedChart
   const monthlyTrendData = useMemo(() => {
     return state.months.map((mon) => {
-      const inc = getMonthIncome(state, mon).total;
+      const incInfo = getMonthIncome(state, mon);
+      const inc = incInfo.total;
       const exp = getMonthExpenses(state, mon, {
         includeCarryOver: mon === m,
       }).reduce((s, e) => s + e.amount, 0);
+      const effectiveNet =
+        incInfo.manualActualRemaining !== null
+          ? incInfo.manualActualRemaining
+          : inc - exp;
       return {
         month: mon,
         รายรับ: Number(inc.toFixed(2)),
         รายจ่าย: Number(exp.toFixed(2)),
-        กระแสเงินสดสุทธิ: Number((inc - exp).toFixed(2)),
+        กระแสเงินสดสุทธิ: Number(effectiveNet.toFixed(2)),
       };
     });
   }, [state, m]);
@@ -396,7 +401,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             month: m,
             รายรับ: incData.total,
             รายจ่าย: totalExpense,
-            กระแสเงินสดสุทธิ: net,
+            กระแสเงินสดสุทธิ: effectiveRemaining,
           };
     const prev = activeIdx > 0 ? monthlyTrendData[activeIdx - 1] : null;
     const netDiff = prev ? curr.กระแสเงินสดสุทธิ - prev.กระแสเงินสดสุทธิ : null;
@@ -431,7 +436,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       netDiffPct,
       monthsWithDelta,
     };
-  }, [monthlyTrendData, m, incData.total, totalExpense, net]);
+  }, [monthlyTrendData, m, incData.total, totalExpense, effectiveRemaining]);
 
   // Dynamic Breakdown Data (synced with custom target percentages)
   const categoryBreakdown = useMemo(() => {

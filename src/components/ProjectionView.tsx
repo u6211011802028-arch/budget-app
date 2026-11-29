@@ -23,18 +23,23 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
   );
   const grandExpense = monthExpenseTotals.reduce((a, b) => a + b, 0);
 
-  const monthIncomeTotals = state.months.map(
-    (mon) => getMonthIncome(state, mon).total
-  );
+  const monthIncomeInfos = state.months.map((mon) => getMonthIncome(state, mon));
+  const monthIncomeTotals = monthIncomeInfos.map((info) => info.total);
   const grandIncome = monthIncomeTotals.reduce((a, b) => a + b, 0);
 
-  const monthDeductionTotals = state.months.map(
-    (mon) => getMonthIncome(state, mon).deductionsTotal
+  const monthDeductionTotals = monthIncomeInfos.map(
+    (info) => info.deductionsTotal
   );
   const grandDeductions = monthDeductionTotals.reduce((a, b) => a + b, 0);
   const hasAnyDeductions = grandDeductions > 0;
 
-  const grandNet = grandIncome - grandExpense;
+  const monthEffectiveNets = state.months.map((_, idx) => {
+    const manualVal = monthIncomeInfos[idx]?.manualActualRemaining;
+    return manualVal !== null && manualVal !== undefined
+      ? manualVal
+      : monthIncomeTotals[idx] - monthExpenseTotals[idx];
+  });
+  const grandNet = monthEffectiveNets.reduce((a, b) => a + b, 0);
 
   const urgencyBadgeClass = (level: string) => {
     switch (level) {
@@ -189,10 +194,15 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
 
               <tr className="border-t-2 border-slate-200">
                 <td className="py-3 px-3 font-heading font-bold text-slate-900 whitespace-nowrap">
-                  เงินเหลือใช้จริง (รับ − จ่าย)
+                  เงินเหลือใช้จริง (รับ − จ่าย / ระบุเอง)
                 </td>
                 {state.months.map((mon, idx) => {
-                  const net = monthIncomeTotals[idx] - monthExpenseTotals[idx];
+                  const calculatedNet =
+                    monthIncomeTotals[idx] - monthExpenseTotals[idx];
+                  const manualVal = monthIncomeInfos[idx]?.manualActualRemaining;
+                  const isManual =
+                    manualVal !== null && manualVal !== undefined;
+                  const net = isManual ? manualVal : calculatedNet;
                   const cls =
                     net < 0
                       ? 'text-orange-700 bg-orange-50/70'
@@ -202,8 +212,15 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                       key={mon}
                       className={`py-2.5 px-3 text-right font-num font-bold ${cls}`}
                     >
-                      {net < 0 ? '-฿' : '+฿'}
-                      {fmt(Math.abs(net))}
+                      <div>
+                        {net < 0 ? '-฿' : '+฿'}
+                        {fmt(Math.abs(net))}
+                      </div>
+                      {isManual && (
+                        <div className="text-[10px] font-heading font-medium text-slate-500 mt-0.5">
+                          ระบุเอง
+                        </div>
+                      )}
                     </td>
                   );
                 })}
