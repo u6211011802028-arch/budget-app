@@ -176,11 +176,24 @@ export const getStoredUserProfile = (): {
   return null;
 };
 
-async function waitForGisOAuth2(timeoutMs = 1500): Promise<any | null> {
+async function waitForGisOAuth2(timeoutMs = 5000): Promise<any | null> {
   const w = window as any;
   if (w.google?.accounts?.oauth2?.initTokenClient) {
     return w.google.accounts.oauth2;
   }
+
+  // Ensure GIS script element exists in document head if omitted or failed previously
+  if (
+    typeof document !== 'undefined' &&
+    !document.querySelector('script[src*="accounts.google.com/gsi/client"]')
+  ) {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+
   const start = Date.now();
   return new Promise((resolve) => {
     const check = () => {
@@ -212,8 +225,8 @@ export const refreshAccessTokenSilently = async (
 
   silentRefreshInFlight = (async () => {
     const clientId = (firebaseConfig as any)?.oAuthClientId as string | undefined;
-    const email =
-      hintEmail ?? auth.currentUser?.email ?? loadUserHintFromStorage()?.email;
+    const hintProfile = loadUserHintFromStorage();
+    const email = hintEmail ?? auth.currentUser?.email ?? hintProfile?.email;
     if (!clientId || !email) {
       return null;
     }
@@ -244,6 +257,7 @@ export const refreshAccessTokenSilently = async (
           client_id: clientId,
           scope: SCOPES.join(' '),
           login_hint: email,
+          include_granted_scopes: true,
           callback: (resp: any) => {
             if (resp?.error || !resp?.access_token) {
               finish(null);
@@ -252,7 +266,16 @@ export const refreshAccessTokenSilently = async (
             const ttlSec = Number(resp.expires_in) || DEFAULT_TOKEN_TTL_SEC;
             const expiresAt =
               Date.now() + ttlSec * 1000 - EXPIRY_SAFETY_BUFFER_MS;
-            saveTokenToStorage(resp.access_token, expiresAt, auth.currentUser);
+            const userLike =
+              auth.currentUser ??
+              (hintProfile
+                ? ({
+                    uid: hintProfile.uid,
+                    email: hintProfile.email,
+                    displayName: hintProfile.displayName,
+                  } as User)
+                : null);
+            saveTokenToStorage(resp.access_token, expiresAt, userLike);
             finish(resp.access_token);
           },
           error_callback: () => {
@@ -283,6 +306,16 @@ export const getTokenRemainingMs = (): number => {
     return stored.expiresAt - Date.now();
   }
   return 0;
+};
+
+export const getCurrentAuthUser = (): User | null => auth.currentUser;
+
+export const ensureFreshAccessToken = async (): Promise<string | null> => {
+  const existing = getAccessToken();
+  if (existing && getTokenRemainingMs() > 60 * 1000) {
+    return existing;
+  }
+  return refreshAccessTokenSilently();
 };
 
 export const initAuth = (

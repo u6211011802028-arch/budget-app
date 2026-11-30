@@ -48,6 +48,7 @@ import {
 import {
   clearCachedToken,
   getAccessToken,
+  getCurrentAuthUser,
   getStoredUserProfile,
   getTokenRemainingMs,
   googleSignIn,
@@ -309,9 +310,17 @@ export default function App() {
   const [state, setState] = useState<BudgetState>(loadBudgetState);
 
   // Google Auth State (persisted via browserLocalPersistence + localStorage token cache)
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => getCurrentAuthUser());
   const [needsAuth, setNeedsAuth] = useState<boolean>(() => !getAccessToken());
+  const [isRestoringAuth, setIsRestoringAuth] = useState<boolean>(
+    () =>
+      !getAccessToken() &&
+      Boolean(getCurrentAuthUser() || getStoredUserProfile())
+  );
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [hasPendingSync, setHasPendingSync] = useState<boolean>(() =>
+    hasDirtyLocalEdits()
+  );
 
   // Google Sheets Connection State
   const [savedSheetPref, setSavedSheetPref] = useState<SavedSheetPref | null>(
@@ -364,10 +373,14 @@ export default function App() {
 
   const stateRef = useRef(state);
   stateRef.current = state;
+  const userRef = useRef(user);
+  userRef.current = user;
   const sheetConnRef = useRef(sheetConn);
   sheetConnRef.current = sheetConn;
   const needsAuthRef = useRef(needsAuth);
   needsAuthRef.current = needsAuth;
+  const isLoggingInRef = useRef(isLoggingIn);
+  isLoggingInRef.current = isLoggingIn;
   const isSyncingRef = useRef(isSyncing);
   isSyncingRef.current = isSyncing;
   const isConfirmLoadingRef = useRef(isConfirmLoading);
@@ -414,6 +427,7 @@ export default function App() {
       (lastSyncedSnapshotRef.current === null && Boolean(loadSheetPref()))
     ) {
       setDirtyLocalEdits(true);
+      setHasPendingSync(true);
     }
   }, [state, syncPayloadKey]);
 
@@ -486,6 +500,7 @@ export default function App() {
       const stillDirty = syncPayloadKeyRef.current !== snapshotToSave;
       lastSyncedSnapshotRef.current = snapshotToSave;
       setDirtyLocalEdits(stillDirty);
+      setHasPendingSync(stillDirty);
       const nowTime = formatSyncTimestamp();
       setSheetConn((prev) =>
         prev && prev.spreadsheetId === activeConn.spreadsheetId
@@ -711,6 +726,7 @@ export default function App() {
               });
               lastSyncedSnapshotRef.current = nextSnapshot;
               setDirtyLocalEdits(false);
+              setHasPendingSync(false);
               setState(parsed.state);
               syncedAtValue = formatSyncTimestamp();
               bannerText = isNewFile
@@ -732,6 +748,7 @@ export default function App() {
           } else {
             lastSyncedSnapshotRef.current = nextSnapshot;
             setDirtyLocalEdits(false);
+            setHasPendingSync(false);
             if (isNewFile) {
               shouldPromptInitialPush = true;
               bannerText = `เชื่อมต่อไฟล์ใหม่ "${meta.title}" แล้ว (แผ่นงานยังว่างอยู่ กรุณายืนยันเพื่อบันทึกข้อมูลจากแอปขึ้นไฟล์)`;
@@ -739,8 +756,15 @@ export default function App() {
               bannerText = `เชื่อมต่อไฟล์ "${meta.title}" แล้ว (แผ่นงานยังว่างอยู่ กด "บันทึกข้อมูลเข้า Google Sheet" เพื่อส่งข้อมูลจากแอปขึ้นไฟล์ได้ทันที)`;
             }
           }
+        } else if (hasDirtyLocalEdits()) {
+          lastSyncedSnapshotRef.current = null;
+          setHasPendingSync(true);
+          bannerText = autoSaveEnabled
+            ? `เชื่อมต่อไฟล์ "${meta.title}" แล้ว · กำลังอัปเดตข้อมูลที่แก้ไขค้างไว้เข้า Google Sheet...`
+            : `เชื่อมต่อไฟล์ "${meta.title}" แล้ว (มีข้อมูลที่แก้ไขค้างไว้ · กด "บันทึกข้อมูลเข้า Google Sheet" เพื่ออัปเดตไฟล์)`;
         } else {
           lastSyncedSnapshotRef.current = nextSnapshot;
+          setHasPendingSync(false);
         }
 
         setSheetConn((prev) => ({
@@ -813,13 +837,16 @@ export default function App() {
 
   const hasAutoReconnectedRef = useRef(false);
   const reconnectAttemptedIdRef = useRef<string | null>(null);
+  const lastSilentRetryAtRef = useRef<number>(0);
 
   // Initialize Firebase Auth state listener
   useEffect(() => {
     const unsubscribe = initAuth(
       async (authedUser, token) => {
+        setIsRestoringAuth(false);
         setUser(authedUser);
         setNeedsAuth(false);
+        setSyncError(null);
 
         if (!hasAutoReconnectedRef.current) {
           hasAutoReconnectedRef.current = true;
@@ -848,6 +875,7 @@ export default function App() {
         }
       },
       (existingUser) => {
+        setIsRestoringAuth(false);
         setUser(existingUser);
         setNeedsAuth(true);
         hasAutoReconnectedRef.current = false;
@@ -890,17 +918,68 @@ export default function App() {
     connectToSpreadsheet,
   ]);
 
-  // Proactive silent token refresh before the 1-hour OAuth token expires
-  useEffect(() => {
-    if (needsAuth) return;
-    const timer = window.setInterval(() => {
-      const remaining = getTokenRemainingMs();
-      if (remaining > 0 && remaining < 5 * 60 * 1000) {
-        refreshAccessTokenSilently();
+  // Proactive keep-alive + wake/focus/online silent token recovery
+  const attemptSilentRecovery = useCallback(async (force = false) => {
+    if (isLoggingInRef.current || isSyncingRef.current || isAutoSavingRef.current) {
+      return;
+    }
+    const activeProfile =
+      userRef.current || getCurrentAuthUser() || getStoredUserProfile();
+    if (!activeProfile) {
+      return;
+    }
+
+    const remaining = getTokenRemainingMs();
+    if (remaining >= 10 * 60 * 1000) {
+      if (needsAuthRef.current) {
+        setNeedsAuth(false);
+        setIsRestoringAuth(false);
+        setSyncError(null);
       }
-    }, 60 * 1000);
-    return () => window.clearInterval(timer);
-  }, [needsAuth]);
+      return;
+    }
+
+    const now = Date.now();
+    if (!force && now - lastSilentRetryAtRef.current < 25 * 1000) {
+      return;
+    }
+    lastSilentRetryAtRef.current = now;
+
+    const renewed = await refreshAccessTokenSilently(activeProfile.email);
+    if (renewed) {
+      setNeedsAuth(false);
+      setIsRestoringAuth(false);
+      setSyncError(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void attemptSilentRecovery(false);
+      }
+    }, 45 * 1000);
+
+    const handleWake = () => {
+      if (document.visibilityState === 'visible') {
+        void attemptSilentRecovery(false);
+      }
+    };
+    const handleOnline = () => {
+      void attemptSilentRecovery(true);
+    };
+
+    document.addEventListener('visibilitychange', handleWake);
+    window.addEventListener('focus', handleWake);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleWake);
+      window.removeEventListener('focus', handleWake);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [attemptSilentRecovery]);
 
   // Automatic debounced save to Google Sheets when data changes
   const connectedSpreadsheetId = sheetConn?.spreadsheetId;
@@ -918,10 +997,11 @@ export default function App() {
       window.clearTimeout(autoSaveTimerRef.current);
     }
 
+    const delayMs = hasDirtyLocalEdits() ? 450 : 2000;
     autoSaveTimerRef.current = window.setTimeout(() => {
       autoSaveTimerRef.current = null;
       void performAutoSaveNow();
-    }, 2000);
+    }, delayMs);
 
     return () => {
       if (autoSaveTimerRef.current) {
@@ -963,6 +1043,7 @@ export default function App() {
     setSyncError(null);
     try {
       const result = await googleSignIn();
+      setIsRestoringAuth(false);
       setUser(result.user);
       setNeedsAuth(false);
 
@@ -1000,6 +1081,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await logout();
+    setIsRestoringAuth(false);
     setUser(null);
     setNeedsAuth(true);
     hasAutoReconnectedRef.current = false;
@@ -1007,8 +1089,11 @@ export default function App() {
     setSyncBannerMsg(null);
   };
 
-  const handlePickFromDrive = () => {
-    const token = getAccessToken();
+  const handlePickFromDrive = async () => {
+    let token = getAccessToken();
+    if (!token) {
+      token = await refreshAccessTokenSilently();
+    }
     if (!token) {
       setNeedsAuth(true);
       return;
@@ -2237,7 +2322,10 @@ export default function App() {
     }
 
     if (confirmAction.type === 'create-sheet') {
-      const token = getAccessToken();
+      let token = getAccessToken();
+      if (!token) {
+        token = await refreshAccessTokenSilently();
+      }
       if (!token) {
         setNeedsAuth(true);
         setConfirmAction(null);
@@ -2245,13 +2333,14 @@ export default function App() {
       }
       setIsConfirmLoading(true);
       setSyncError(null);
-      try {
-        const meta = await createBudgetTemplateSpreadsheet(token, state);
+      const executeCreate = async (activeToken: string) => {
+        const meta = await createBudgetTemplateSpreadsheet(activeToken, state);
         reconnectAttemptedIdRef.current = meta.spreadsheetId;
-        void tagSpreadsheetAsBudgetApp(token, meta.spreadsheetId);
+        void tagSpreadsheetAsBudgetApp(activeToken, meta.spreadsheetId);
         const nowTime = formatSyncTimestamp();
         lastSyncedSnapshotRef.current = syncPayloadKeyRef.current;
         setDirtyLocalEdits(false);
+        setHasPendingSync(false);
         setSheetConn({
           spreadsheetId: meta.spreadsheetId,
           spreadsheetTitle: meta.title,
@@ -2268,9 +2357,29 @@ export default function App() {
         );
         setIsSheetsModalOpen(false);
         setConfirmAction(null);
+      };
+      try {
+        await executeCreate(token);
       } catch (err: any) {
         if (err instanceof AuthExpiredError) {
           clearCachedToken();
+          const renewed = await refreshAccessTokenSilently();
+          if (renewed) {
+            try {
+              await executeCreate(renewed);
+              return;
+            } catch (retryErr: any) {
+              if (retryErr instanceof AuthExpiredError) {
+                clearCachedToken();
+                setNeedsAuth(true);
+              }
+              setSyncError(
+                retryErr?.message || 'สร้างไฟล์ Google Sheets ไม่สำเร็จ'
+              );
+              setConfirmAction(null);
+              return;
+            }
+          }
           setNeedsAuth(true);
         }
         setSyncError(err?.message || 'สร้างไฟล์ Google Sheets ไม่สำเร็จ');
@@ -2297,9 +2406,9 @@ export default function App() {
       }
       setIsConfirmLoading(true);
       setSyncError(null);
-      try {
+      const executePush = async (activeToken: string) => {
         const updatedSheets = await writeBudgetStateToTabs(
-          token,
+          activeToken,
           sheetConn.spreadsheetId,
           sheetConn.selectedSheetTitle,
           state,
@@ -2309,6 +2418,7 @@ export default function App() {
 
         lastSyncedSnapshotRef.current = syncPayloadKeyRef.current;
         setDirtyLocalEdits(false);
+        setHasPendingSync(false);
         const nowTime = formatSyncTimestamp();
         setSheetConn((prev) =>
           prev
@@ -2323,9 +2433,29 @@ export default function App() {
           `บันทึกข้อมูลเข้า Google Sheet "${sheetConn.spreadsheetTitle}" (${sheetConn.selectedSheetTitle}) เรียบร้อยแล้ว`
         );
         setConfirmAction(null);
+      };
+      try {
+        await executePush(token);
       } catch (err: any) {
         if (err instanceof AuthExpiredError) {
           clearCachedToken();
+          const renewed = await refreshAccessTokenSilently();
+          if (renewed) {
+            try {
+              await executePush(renewed);
+              return;
+            } catch (retryErr: any) {
+              if (retryErr instanceof AuthExpiredError) {
+                clearCachedToken();
+                setNeedsAuth(true);
+              }
+              setSyncError(
+                retryErr?.message || 'บันทึกข้อมูลเข้า Google Sheets ไม่สำเร็จ'
+              );
+              setConfirmAction(null);
+              return;
+            }
+          }
           setNeedsAuth(true);
         }
         setSyncError(err?.message || 'บันทึกข้อมูลเข้า Google Sheets ไม่สำเร็จ');
@@ -2450,12 +2580,51 @@ export default function App() {
 
           {/* Zone 3: 1 Primary Google Auth / Sheets Action */}
           <div className="flex items-center gap-3 shrink-0">
-            {needsAuth ? (
-              <GoogleSignInButton
-                onClick={handleLogin}
-                disabled={isLoggingIn}
-                label={isLoggingIn ? 'กำลังเข้าสู่ระบบ...' : 'Sign in with Google'}
-              />
+            {isRestoringAuth ? (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-xs font-heading font-medium text-teal-50 whitespace-nowrap">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>กำลังเชื่อมต่ออัตโนมัติ...</span>
+              </div>
+            ) : needsAuth ? (
+              user || getStoredUserProfile() ? (
+                <div className="flex items-center gap-2">
+                  <span className="hidden md:inline text-xs text-teal-100 whitespace-nowrap max-w-[160px] truncate">
+                    {user?.displayName ||
+                      user?.email ||
+                      getStoredUserProfile()?.displayName ||
+                      getStoredUserProfile()?.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLogin}
+                    disabled={isLoggingIn}
+                    title="ต่ออายุการเชื่อมต่อ Google Sheet ใน 1 คลิก"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-heading font-semibold whitespace-nowrap shrink-0 transition disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {isLoggingIn ? 'กำลังต่ออายุ...' : 'ซิงก์ต่อ (1 คลิก)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title="ออกจากระบบ Google"
+                    className="inline-flex items-center p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0 transition"
+                    aria-label="ออกจากระบบ"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <GoogleSignInButton
+                  onClick={handleLogin}
+                  disabled={isLoggingIn}
+                  label={isLoggingIn ? 'กำลังเข้าสู่ระบบ...' : 'Sign in with Google'}
+                />
+              )
             ) : (
               <div className="flex items-center gap-2.5">
                 <span className="hidden md:inline text-xs text-teal-100 whitespace-nowrap max-w-[160px] truncate">
@@ -2530,7 +2699,16 @@ export default function App() {
 
           {/* Right: Unified Google Sheets Sync & Tools Popover */}
           <div className="flex flex-wrap items-center gap-2 relative" ref={toolsMenuRef}>
-            {needsAuth ? (
+            {isRestoringAuth ? (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-heading text-slate-700">
+                <RefreshCw className="w-3.5 h-3.5 text-[#006A63] animate-spin shrink-0" />
+                <span>
+                  {savedSheetPref?.spreadsheetTitle
+                    ? `กำลังเชื่อม ${savedSheetPref.spreadsheetTitle}...`
+                    : 'กำลังเชื่อมต่อ Google Sheet...'}
+                </span>
+              </div>
+            ) : needsAuth ? (
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                 {savedSheetPref && (
                   <span className="inline-flex items-center gap-1.5 text-slate-700 font-heading">
@@ -2541,6 +2719,11 @@ export default function App() {
                     {savedSheetPref.lastSyncedAt && (
                       <span className="hidden md:inline text-slate-500 font-sans whitespace-nowrap">
                         · บันทึกล่าสุด {savedSheetPref.lastSyncedAt}
+                      </span>
+                    )}
+                    {hasPendingSync && (
+                      <span className="text-[11px] font-heading font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap">
+                        มีข้อมูลรอซิงก์
                       </span>
                     )}
                   </span>
