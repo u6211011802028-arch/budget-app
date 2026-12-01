@@ -757,6 +757,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
 interface AddIncomeModalProps {
   isOpen: boolean;
+  activeMonth?: string;
+  rolloverInfo?: {
+    amount: number;
+    sourceMonth: string | null;
+    sourceType: 'manual' | 'calculated' | 'none';
+  };
   onClose: () => void;
   onSubmit: (data: {
     name: string;
@@ -767,6 +773,8 @@ interface AddIncomeModalProps {
 
 export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
   isOpen,
+  activeMonth,
+  rolloverInfo,
   onClose,
   onSubmit,
 }) => {
@@ -810,7 +818,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
       <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-heading font-bold text-slate-900">
-            เพิ่มรายการรายรับ
+            เพิ่มรายการรายรับ{activeMonth ? ` · ${activeMonth}` : ''}
           </h3>
           <button
             type="button"
@@ -821,6 +829,26 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {rolloverInfo && rolloverInfo.amount > 0 && rolloverInfo.sourceMonth && (
+          <div className="mb-3.5 px-3 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 text-xs font-heading text-[#004D48] space-y-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">
+                ยอดยกมาจาก {rolloverInfo.sourceMonth}
+              </span>
+              <span className="font-num font-bold text-[#006A63]">
+                +฿{fmt(rolloverInfo.amount)}
+              </span>
+            </div>
+            <div className="text-[11px] text-[#004D48]/80">
+              อ้างอิงจาก
+              {rolloverInfo.sourceType === 'manual'
+                ? 'ยอดเงินเหลือใช้จริงที่ระบุเอง'
+                : 'ยอดคำนวณรับ−จ่าย'}
+              ของเดือนก่อนหน้า (รวมเข้ายอดพร้อมใช้ให้อัตโนมัติแล้ว)
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>

@@ -1,12 +1,34 @@
-import React from 'react';
-import { Plus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Bar,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Legend,
+  Line,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CalendarClock,
+  CheckCircle2,
+  Flame,
+  Plus,
+  SlidersHorizontal,
+  Sparkles,
+  TrendingDown,
+} from 'lucide-react';
 import { BudgetState } from '../types/budget';
 import {
   BUDGET_CATEGORIES,
-  DEBT_PRIORITIES,
+  computeDynamicDebtPortfolio,
+  computeProjectionForecast,
   fmt,
-  getMonthExpenses,
-  getMonthIncome,
+  fmtCompact,
+  simulateDebtPayoffWhatIf,
 } from '../data/defaultBudget';
 
 interface ProjectionViewProps {
@@ -14,32 +36,68 @@ interface ProjectionViewProps {
   onOpenAddMonthModal: () => void;
 }
 
+const EXTRA_PAYOFF_PRESETS = [0, 500, 1000, 2000, 3000];
+const EXPENSE_CUT_PRESETS = [0, 500, 1000, 1500];
+
 export const ProjectionView: React.FC<ProjectionViewProps> = ({
   state,
   onOpenAddMonthModal,
 }) => {
-  const monthExpenseTotals = state.months.map((mon) =>
-    getMonthExpenses(state, mon).reduce((s, e) => s + e.amount, 0)
+  const [horizonMode, setHorizonMode] = useState<'recorded' | '6m' | '12m'>('6m');
+  const [extraMonthlyPayoff, setExtraMonthlyPayoff] = useState<number>(1000);
+  const [expenseReduction, setExpenseReduction] = useState<number>(0);
+  const [simStrategy, setSimStrategy] = useState<'snowball' | 'highest-payment'>(
+    'snowball'
   );
-  const grandExpense = monthExpenseTotals.reduce((a, b) => a + b, 0);
+  const [simChartMode, setSimChartMode] = useState<'debt' | 'cash'>('debt');
 
-  const monthIncomeInfos = state.months.map((mon) => getMonthIncome(state, mon));
-  const monthIncomeTotals = monthIncomeInfos.map((info) => info.total);
-  const grandIncome = monthIncomeTotals.reduce((a, b) => a + b, 0);
-
-  const monthDeductionTotals = monthIncomeInfos.map(
-    (info) => info.deductionsTotal
+  const forecast = useMemo(
+    () => computeProjectionForecast(state, horizonMode),
+    [state, horizonMode]
   );
-  const grandDeductions = monthDeductionTotals.reduce((a, b) => a + b, 0);
-  const hasAnyDeductions = grandDeductions > 0;
 
-  const monthEffectiveNets = state.months.map((_, idx) => {
-    const manualVal = monthIncomeInfos[idx]?.manualActualRemaining;
-    return manualVal !== null && manualVal !== undefined
-      ? manualVal
-      : monthIncomeTotals[idx] - monthExpenseTotals[idx];
-  });
-  const grandNet = monthEffectiveNets.reduce((a, b) => a + b, 0);
+  const debts = useMemo(() => computeDynamicDebtPortfolio(state), [state]);
+
+  const simulation = useMemo(
+    () =>
+      simulateDebtPayoffWhatIf(state, {
+        extraMonthlyPayoff,
+        expenseReduction,
+        strategy: simStrategy,
+        horizonMonths: 12,
+      }),
+    [state, extraMonthlyPayoff, expenseReduction, simStrategy]
+  );
+
+  const hasAnyRollover = forecast.rows.some((r) => r.rolloverFromPrevMonth > 0);
+  const hasAnyDeductions = forecast.totalDeductions > 0;
+  const hasAnyCarryOver = forecast.rows.some((r) => r.carryOverExpenseTotal > 0);
+  const lastRow = forecast.rows[forecast.rows.length - 1];
+  const avgRegularExpense =
+    forecast.rows.length > 0
+      ? forecast.totalRegularExpense / forecast.rows.length
+      : 0;
+
+  const totalDebtMonthlyPayment = debts.reduce(
+    (sum, d) => sum + d.monthlyPayment,
+    0
+  );
+  const totalDebtBalance = debts.reduce(
+    (sum, d) => sum + d.remainingBalance,
+    0
+  );
+
+  const chartData = useMemo(
+    () =>
+      forecast.rows.map((r) => ({
+        month: r.month,
+        netCashflow: r.effectiveRemaining,
+        regularExpense: r.regularExpenseTotal,
+        remainingDebt: r.remainingTotalDebt,
+        isSimulated: r.isFutureSimulated,
+      })),
+    [forecast.rows]
+  );
 
   const urgencyBadgeClass = (level: string) => {
     switch (level) {
@@ -56,82 +114,360 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
     }
   };
 
-  const activeCarryOverTotal = getMonthExpenses(state, state.activeMonth, {
-    includeCarryOver: true,
-  })
-    .filter((e) => e.isCarryOver)
-    .reduce((s, e) => s + e.amount, 0);
-
   return (
     <section className="space-y-6">
-      {/* Multi-month Projection Table */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+      {/* Section 1: Forecast Summary & Multi-Month Table */}
+      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
-              ตารางสรุปแนวโน้มรายรับ-รายจ่ายล่วงหน้าทุกเดือน
+              คาดการณ์กระแสเงินสดและหนี้คงเหลือล่วงหน้า
             </h2>
-            <p className="text-xs text-slate-500">
-              อัปเดตอัตโนมัติตามรายการรับ-จ่ายและเดือนที่คุณเพิ่มเข้ามา
-              {activeCarryOverTotal > 0 && (
-                <span className="text-amber-700 font-medium">
-                  {' '}
-                  (หมายเหตุ: ตารางนี้แสดงยอดตามรอบเดือนเดิมเพื่อไม่ให้นับซ้ำ · เดือน {state.activeMonth} มียอดค้างจ่ายยกมารวม ฿{fmt(activeCarryOverTotal)})
-                </span>
-              )}
+            <p className="text-xs text-slate-500 mt-0.5">
+              ยกยอดเงินบวกจากเดือนก่อนอัตโนมัติ (ยึดยอดระบุเองก่อน) พร้อมตัดงวดผ่อนที่ครบกำหนดตามตารางบัตรจริง
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenAddMonthModal}
-            className="inline-flex items-center gap-1 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg transition self-start sm:self-auto whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>เพิ่มเดือนใหม่</span>
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200"
+              role="group"
+              aria-label="ช่วงเวลาคาดการณ์"
+            >
+              {(
+                [
+                  { id: 'recorded', label: 'เดือนในแผน' },
+                  { id: '6m', label: 'คาดการณ์ +6 เดือน' },
+                  { id: '12m', label: 'คาดการณ์ +12 เดือน' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setHorizonMode(opt.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-heading font-medium whitespace-nowrap transition ${
+                    horizonMode === opt.id
+                      ? 'bg-white text-[#006A63] font-semibold border border-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenAddMonthModal}
+              className="inline-flex items-center gap-1 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg transition whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>เพิ่มเดือนใหม่</span>
+            </button>
+          </div>
         </div>
 
+        {/* 4-cell KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="text-[11px] font-heading text-slate-500">
+              เงินเหลือใช้ปลายงวดพยากรณ์
+            </div>
+            <div
+              className={`mt-1 text-lg sm:text-xl font-num font-bold ${
+                forecast.endingBalance < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+              }`}
+            >
+              {forecast.endingBalance < 0 ? '-฿' : '+฿'}
+              {fmtCompact(Math.abs(forecast.endingBalance))}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
+              ณ เดือน {lastRow?.month || state.activeMonth}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="text-[11px] font-heading text-slate-500">
+              เดือนปลดภาระมากที่สุด
+            </div>
+            <div className="mt-1 text-lg sm:text-xl font-num font-bold text-[#006A63]">
+              {forecast.peakCashflowReliefMonth
+                ? `+฿${fmtCompact(forecast.peakCashflowReliefMonth.freedMonthly)}/ด.`
+                : 'คงที่ตามแผน'}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
+              {forecast.peakCashflowReliefMonth
+                ? `เริ่มเบาภาระใน ${forecast.peakCashflowReliefMonth.month}`
+                : 'ยังไม่พบงวดที่สิ้นสุดในช่วงนี้'}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="text-[11px] font-heading text-slate-500">
+              หนี้มีกำหนดคงเหลือปลายงวด
+            </div>
+            <div className="mt-1 text-lg sm:text-xl font-num font-bold text-slate-900">
+              ฿{fmtCompact(forecast.endingRemainingDebt)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
+              จากทั้งหมดที่มีกำหนด ฿{fmtCompact(simulation.totalFiniteDebt)}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="text-[11px] font-heading text-slate-500">
+              ค่าใช้จ่ายประจำเฉลี่ย/เดือน
+            </div>
+            <div className="mt-1 text-lg sm:text-xl font-num font-bold text-slate-900">
+              ฿{fmtCompact(avgRegularExpense)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
+              เฉลี่ย {forecast.rows.length} เดือนในตาราง
+            </div>
+          </div>
+        </div>
+
+        {/* Cashflow & Debt Trajectory Chart */}
+        {chartData.length > 0 && (
+          <div className="rounded-lg border border-slate-200 p-4 bg-white">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-3">
+              <h3 className="text-xs sm:text-sm font-heading font-semibold text-slate-800">
+                กราฟแนวโน้มเงินเหลือใช้สุทธิ vs ภาระหนี้มีกำหนดคงเหลือ
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                แกนซ้าย: เงินเหลือ/รายจ่ายประจำ · แกนขวา: ยอดหนี้คงเหลือรวม
+              </span>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart
+                  data={chartData}
+                  margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey="month"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    yAxisId="cash"
+                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tickFormatter={(v) => `฿${fmtCompact(Number(v))}`}
+                    width={68}
+                  />
+                  <YAxis
+                    yAxisId="debt"
+                    orientation="right"
+                    tick={{ fontSize: 11, fill: '#D97706' }}
+                    tickFormatter={(v) => `฿${fmtCompact(Number(v))}`}
+                    width={68}
+                  />
+                  <Tooltip
+                    formatter={(
+                      value: unknown,
+                      name: string | number | undefined
+                    ) => [`฿${fmt(Number(value) || 0)}`, String(name ?? '')]}
+                    contentStyle={{
+                      borderRadius: '8px',
+                      borderColor: '#E2E8F0',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <ReferenceLine yAxisId="cash" y={0} stroke="#94A3B8" />
+                  <Bar
+                    yAxisId="cash"
+                    dataKey="netCashflow"
+                    name="เงินเหลือใช้จริง"
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={32}
+                  >
+                    {chartData.map((entry, idx) => (
+                      <Cell
+                        key={`cell-${entry.month}-${idx}`}
+                        fill={
+                          entry.netCashflow < 0
+                            ? '#EA580C'
+                            : entry.isSimulated
+                            ? '#14B8A6'
+                            : '#0F766E'
+                        }
+                      />
+                    ))}
+                  </Bar>
+                  <Line
+                    yAxisId="cash"
+                    type="monotone"
+                    dataKey="regularExpense"
+                    name="รายจ่ายประจำเดือน"
+                    stroke="#64748B"
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    dot={{ r: 2.5 }}
+                  />
+                  <Line
+                    yAxisId="debt"
+                    type="monotone"
+                    dataKey="remainingDebt"
+                    name="หนี้มีกำหนดคงเหลือ"
+                    stroke="#D97706"
+                    strokeWidth={2.5}
+                    dot={{ r: 3 }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {/* Forecast Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-[#006A63] text-white text-xs font-heading">
-                <th className="py-3 px-3 rounded-tl-lg">หมวดหมู่ / สรุปยอด</th>
-                {state.months.map((mon) => (
-                  <th
-                    key={mon}
-                    className="py-3 px-3 text-right whitespace-nowrap"
-                  >
-                    {mon}
-                  </th>
-                ))}
-                <th className="py-3 px-3 rounded-tr-lg text-right whitespace-nowrap">
+                <th className="py-3 px-3 rounded-tl-lg whitespace-nowrap">
+                  หมวดหมู่ / สรุปยอด
+                </th>
+                {forecast.rows.map((r) => {
+                  const isActive = r.month === state.activeMonth;
+                  return (
+                    <th
+                      key={r.month}
+                      className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#004D48]'
+                          : r.isFutureSimulated
+                          ? 'bg-[#005953]/90'
+                          : ''
+                      }`}
+                    >
+                      <div>{r.month}</div>
+                      {isActive ? (
+                        <div className="text-[10px] font-normal text-amber-200">
+                          เดือนปัจจุบัน
+                        </div>
+                      ) : r.isFutureSimulated ? (
+                        <div className="text-[10px] font-normal text-teal-100">
+                          คาดการณ์
+                        </div>
+                      ) : null}
+                    </th>
+                  );
+                })}
+                <th className="py-3 px-3 rounded-tr-lg text-right whitespace-nowrap bg-slate-900">
                   รวมทั้งหมด
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {BUDGET_CATEGORIES.map((cat) => {
-                let rowTotal = 0;
-                const cells = state.months.map((mon) => {
-                  const val = getMonthExpenses(state, mon)
-                    .filter((e) => e.category === cat.name)
-                    .reduce((s, e) => s + e.amount, 0);
-                  rowTotal += val;
-                  return (
+              {hasAnyRollover && (
+                <tr className="bg-[#E6F3F2]/50">
+                  <td className="py-2.5 px-3 font-heading font-medium text-[#006A63] whitespace-nowrap">
+                    ยอดยกมาจากเดือนก่อน (+)
+                  </td>
+                  {forecast.rows.map((r) => (
                     <td
-                      key={mon}
-                      className="py-2.5 px-3 text-right font-num text-slate-700"
+                      key={r.month}
+                      className="py-2.5 px-3 text-right font-num text-[#006A63]"
                     >
-                      ฿{fmt(val)}
+                      {r.rolloverFromPrevMonth > 0 ? (
+                        <div>
+                          +฿{fmt(r.rolloverFromPrevMonth)}
+                          <div className="text-[10px] text-slate-500 font-heading">
+                            {r.rolloverSourceType === 'manual'
+                              ? 'จากยอดระบุเอง'
+                              : 'จากคำนวณ'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
-                  );
-                });
+                  ))}
+                  <td className="py-2.5 px-3 text-right text-xs text-slate-400 font-heading whitespace-nowrap">
+                    ทบยอดรายเดือน
+                  </td>
+                </tr>
+              )}
+
+              <tr>
+                <td className="py-2.5 px-3 font-heading font-semibold text-[#006A63] whitespace-nowrap">
+                  {hasAnyDeductions
+                    ? 'รายรับใหม่สุทธิ (หลังหัก)'
+                    : 'รายรับใหม่ประจำเดือน'}
+                </td>
+                {forecast.rows.map((r) => (
+                  <td
+                    key={r.month}
+                    className="py-2.5 px-3 text-right font-num font-semibold text-[#006A63]"
+                  >
+                    ฿{fmt(r.newIncomeTotal)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-3 text-right font-num font-bold text-[#006A63]">
+                  ฿{fmt(forecast.totalNewIncome)}
+                </td>
+              </tr>
+
+              {hasAnyDeductions && (
+                <tr>
+                  <td className="py-2 px-3 font-heading text-xs text-rose-700 whitespace-nowrap">
+                    หักประกันสังคม + กองทุนสำรองฯ
+                  </td>
+                  {forecast.rows.map((r) => (
+                    <td
+                      key={r.month}
+                      className="py-2 px-3 text-right font-num text-xs text-rose-700"
+                    >
+                      {r.deductionsTotal > 0
+                        ? `-฿${fmt(r.deductionsTotal)}`
+                        : '฿0.00'}
+                    </td>
+                  ))}
+                  <td className="py-2 px-3 text-right font-num text-xs font-semibold text-rose-700">
+                    -฿{fmt(forecast.totalDeductions)}
+                  </td>
+                </tr>
+              )}
+
+              {hasAnyRollover && (
+                <tr className="bg-slate-50/70">
+                  <td className="py-2.5 px-3 font-heading font-semibold text-slate-800 whitespace-nowrap">
+                    รายรับพร้อมใช้รวม (รวมยอดยกมา)
+                  </td>
+                  {forecast.rows.map((r) => (
+                    <td
+                      key={r.month}
+                      className="py-2.5 px-3 text-right font-num font-semibold text-slate-800"
+                    >
+                      ฿{fmt(r.totalAvailableIncome)}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right text-xs text-slate-400 font-heading whitespace-nowrap">
+                    ดูรายเดือน
+                  </td>
+                </tr>
+              )}
+
+              {BUDGET_CATEGORIES.map((cat) => {
+                const rowTotal = forecast.rows.reduce(
+                  (sum, r) => sum + (r.categoryTotals[cat.name] || 0),
+                  0
+                );
                 return (
                   <tr key={cat.name} className="hover:bg-slate-50">
                     <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
                       {cat.name}
                     </td>
-                    {cells}
+                    {forecast.rows.map((r) => (
+                      <td
+                        key={r.month}
+                        className="py-2.5 px-3 text-right font-num text-slate-700"
+                      >
+                        ฿{fmt(r.categoryTotals[cat.name] || 0)}
+                      </td>
+                    ))}
                     <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
                       ฿{fmt(rowTotal)}
                     </td>
@@ -141,75 +477,61 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
 
               <tr className="bg-slate-100/80 font-semibold">
                 <td className="py-2.5 px-3 font-heading text-slate-900 whitespace-nowrap">
-                  รวมรายจ่ายทั้งหมด
+                  รวมรายจ่ายประจำเดือน
                 </td>
-                {monthExpenseTotals.map((val, idx) => (
+                {forecast.rows.map((r) => (
                   <td
-                    key={state.months[idx]}
+                    key={r.month}
                     className="py-2.5 px-3 text-right font-num font-bold text-slate-900"
                   >
-                    ฿{fmt(val)}
+                    <div>฿{fmt(r.regularExpenseTotal)}</div>
+                    {r.freedMonthlyCashflow > 0 && (
+                      <div className="text-[10px] font-heading font-medium text-[#0F766E]">
+                        ลดลง -฿{fmtCompact(r.freedMonthlyCashflow)}
+                      </div>
+                    )}
                   </td>
                 ))}
                 <td className="py-2.5 px-3 text-right font-num font-bold text-slate-900">
-                  ฿{fmt(grandExpense)}
+                  ฿{fmt(forecast.totalRegularExpense)}
                 </td>
               </tr>
 
-              {hasAnyDeductions && (
-                <tr>
-                  <td className="py-2.5 px-3 font-heading text-rose-700 whitespace-nowrap">
-                    หักประกันสังคม + กองทุนสำรองเลี้ยงชีพ
+              {hasAnyCarryOver && (
+                <tr className="bg-amber-50/50">
+                  <td className="py-2 px-3 font-heading text-xs text-amber-800 whitespace-nowrap">
+                    บวก ค้างจ่ายยกมาจากเดือนก่อน
                   </td>
-                  {monthDeductionTotals.map((val, idx) => (
+                  {forecast.rows.map((r) => (
                     <td
-                      key={state.months[idx]}
-                      className="py-2.5 px-3 text-right font-num text-rose-700"
+                      key={r.month}
+                      className="py-2 px-3 text-right font-num text-xs text-amber-800"
                     >
-                      {val > 0 ? `-฿${fmt(val)}` : '฿0.00'}
+                      {r.carryOverExpenseTotal > 0
+                        ? `฿${fmt(r.carryOverExpenseTotal)}`
+                        : '—'}
                     </td>
                   ))}
-                  <td className="py-2.5 px-3 text-right font-num font-semibold text-rose-700">
-                    -฿{fmt(grandDeductions)}
+                  <td className="py-2 px-3 text-right text-[11px] text-slate-400 font-heading whitespace-nowrap">
+                    นับรวมตามเดือนเดิม
                   </td>
                 </tr>
               )}
-
-              <tr>
-                <td className="py-2.5 px-3 font-heading font-semibold text-[#006A63] whitespace-nowrap">
-                  {hasAnyDeductions ? 'รายรับสุทธิต่อเดือน (หลังหัก)' : 'รายรับรวมต่อเดือน'}
-                </td>
-                {monthIncomeTotals.map((val, idx) => (
-                  <td
-                    key={state.months[idx]}
-                    className="py-2.5 px-3 text-right font-num font-semibold text-[#006A63]"
-                  >
-                    ฿{fmt(val)}
-                  </td>
-                ))}
-                <td className="py-2.5 px-3 text-right font-num font-bold text-[#006A63]">
-                  ฿{fmt(grandIncome)}
-                </td>
-              </tr>
 
               <tr className="border-t-2 border-slate-200">
                 <td className="py-3 px-3 font-heading font-bold text-slate-900 whitespace-nowrap">
                   เงินเหลือใช้จริง (รับ − จ่าย / ระบุเอง)
                 </td>
-                {state.months.map((mon, idx) => {
-                  const calculatedNet =
-                    monthIncomeTotals[idx] - monthExpenseTotals[idx];
-                  const manualVal = monthIncomeInfos[idx]?.manualActualRemaining;
-                  const isManual =
-                    manualVal !== null && manualVal !== undefined;
-                  const net = isManual ? manualVal : calculatedNet;
+                {forecast.rows.map((r) => {
+                  const isManual = r.manualActualRemaining !== null;
+                  const net = r.effectiveRemaining;
                   const cls =
                     net < 0
                       ? 'text-orange-700 bg-orange-50/70'
                       : 'text-[#0F766E] bg-emerald-50/70';
                   return (
                     <td
-                      key={mon}
+                      key={r.month}
                       className={`py-2.5 px-3 text-right font-num font-bold ${cls}`}
                     >
                       <div>
@@ -226,11 +548,74 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                 })}
                 <td
                   className={`py-3 px-3 text-right font-num font-bold ${
-                    grandNet < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+                    forecast.totalNetNewMinusRegular < 0
+                      ? 'text-orange-700'
+                      : 'text-[#0F766E]'
                   }`}
                 >
-                  {grandNet < 0 ? '-฿' : '+฿'}
-                  {fmt(Math.abs(grandNet))}
+                  <div>
+                    {forecast.totalNetNewMinusRegular < 0 ? '-฿' : '+฿'}
+                    {fmt(Math.abs(forecast.totalNetNewMinusRegular))}
+                  </div>
+                  <div className="text-[10px] font-heading font-normal text-slate-500">
+                    รับใหม่ − จ่ายประจำ
+                  </div>
+                </td>
+              </tr>
+
+              <tr>
+                <td className="py-2.5 px-3 font-heading text-xs text-slate-600 whitespace-nowrap">
+                  เงินสดสะสมสุทธิตามแผน (Cumulative)
+                </td>
+                {forecast.rows.map((r) => (
+                  <td
+                    key={r.month}
+                    className={`py-2.5 px-3 text-right font-num text-xs font-semibold ${
+                      r.cumulativeNetSurplus < 0
+                        ? 'text-orange-700'
+                        : 'text-slate-700'
+                    }`}
+                  >
+                    {r.cumulativeNetSurplus < 0 ? '-฿' : '+฿'}
+                    {fmt(Math.abs(r.cumulativeNetSurplus))}
+                  </td>
+                ))}
+                <td
+                  className={`py-2.5 px-3 text-right font-num text-xs font-bold ${
+                    (lastRow?.cumulativeNetSurplus || 0) < 0
+                      ? 'text-orange-700'
+                      : 'text-[#0F766E]'
+                  }`}
+                >
+                  {(lastRow?.cumulativeNetSurplus || 0) < 0 ? '-฿' : '+฿'}
+                  {fmt(Math.abs(lastRow?.cumulativeNetSurplus || 0))}
+                </td>
+              </tr>
+
+              <tr className="bg-slate-50/70">
+                <td className="py-2.5 px-3 font-heading text-xs text-slate-700 whitespace-nowrap">
+                  หนี้มีกำหนดคงเหลือปลายเดือน
+                </td>
+                {forecast.rows.map((r) => (
+                  <td
+                    key={r.month}
+                    className="py-2.5 px-3 text-right font-num text-xs font-semibold text-slate-800"
+                  >
+                    <div>฿{fmtCompact(r.remainingTotalDebt)}</div>
+                    {r.endingDebtsHere.length > 0 && (
+                      <div
+                        className="text-[10px] font-heading text-[#0F766E] truncate max-w-[110px] ml-auto"
+                        title={`ปิดครบ: ${r.endingDebtsHere
+                          .map((d) => d.name)
+                          .join(', ')}`}
+                      >
+                        ปิด {r.endingDebtsHere[0].name}
+                      </div>
+                    )}
+                  </td>
+                ))}
+                <td className="py-2.5 px-3 text-right font-num text-xs font-bold text-slate-900">
+                  ฿{fmtCompact(forecast.endingRemainingDebt)}
                 </td>
               </tr>
             </tbody>
@@ -238,53 +623,471 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
         </div>
       </div>
 
-      {/* Debt Payoff Priority Table */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-        <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900 mb-1">
-          ลำดับความสำคัญในการปลดหนี้ (Debt Snowball & Avalanche)
-        </h2>
-        <p className="text-xs text-slate-500 mb-4">
-          เรียงลำดับหนี้ที่ควรปิดก่อนเพื่อลดดอกเบี้ยและปลดล็อกกระแสเงินสดรายเดือน
-        </p>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="bg-slate-800 text-white text-xs font-heading">
-                <th className="py-2.5 px-3 rounded-tl-lg text-center">อันดับ</th>
-                <th className="py-2.5 px-3">รายการหนี้สิน</th>
-                <th className="py-2.5 px-3 text-right">ค่างวด/เดือน</th>
-                <th className="py-2.5 px-3">ประเภท / ลักษณะ</th>
-                <th className="py-2.5 px-3">ระดับความเร่งด่วน</th>
-                <th className="py-2.5 px-3 rounded-tr-lg">กลยุทธ์แนะนำ</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {DEBT_PRIORITIES.map((d) => (
-                <tr key={d.rank} className="hover:bg-slate-50">
-                  <td className="py-2.5 px-3 text-center font-num font-bold text-slate-700">
-                    {d.rank}
-                  </td>
-                  <td className="py-2.5 px-3 font-medium text-slate-900">
-                    {d.name}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
-                    ฿{fmt(d.monthlyPayment)}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-600">{d.type}</td>
-                  <td
-                    className={`py-2.5 px-3 text-xs font-heading ${urgencyBadgeClass(
-                      d.urgencyLevel
-                    )}`}
-                  >
-                    {d.urgency}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-600">{d.strategy}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* Section 2: What-If Debt & Cashflow Simulator */}
+      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900 flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[#006A63]" />
+              <span>จำลองสถานการณ์ปลดหนี้เร็วขึ้น (What-If Simulator)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              ทดลองเพิ่มงบโปะหนี้หรือลดรายจ่ายผันแปร แล้วนำค่างวดที่ปิดจบแล้วมาทบจ่ายก้อนถัดไปอัตโนมัติ (Snowball Compounding)
+            </p>
+          </div>
+          <span className="text-xs font-heading font-medium text-slate-500 whitespace-nowrap">
+            เปรียบเทียบล่วงหน้า 12 เดือน
+          </span>
         </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Controls Column */}
+          <div className="lg:col-span-5 space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div>
+              <label
+                htmlFor="sim-extra-payoff"
+                className="block text-xs font-heading font-semibold text-slate-700 mb-1.5"
+              >
+                งบโปะหนี้เพิ่มต่อเดือน (บาท)
+              </label>
+              <input
+                id="sim-extra-payoff"
+                type="number"
+                min={0}
+                step={100}
+                value={extraMonthlyPayoff}
+                onChange={(e) =>
+                  setExtraMonthlyPayoff(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {EXTRA_PAYOFF_PRESETS.map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setExtraMonthlyPayoff(val)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-num font-medium transition ${
+                      extraMonthlyPayoff === val
+                        ? 'bg-[#006A63] text-white'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    +฿{fmtCompact(val)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="sim-expense-cut"
+                className="block text-xs font-heading font-semibold text-slate-700 mb-1.5"
+              >
+                ลดรายจ่ายผันแปรเพื่อสมทบเพิ่ม (บาท/เดือน)
+              </label>
+              <input
+                id="sim-expense-cut"
+                type="number"
+                min={0}
+                step={100}
+                value={expenseReduction}
+                onChange={(e) =>
+                  setExpenseReduction(Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {EXPENSE_CUT_PRESETS.map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setExpenseReduction(val)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-num font-medium transition ${
+                      expenseReduction === val
+                        ? 'bg-[#006A63] text-white'
+                        : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {val === 0 ? 'ไม่ลด' : `-฿${fmtCompact(val)}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-xs font-heading font-semibold text-slate-700 mb-1.5">
+                กลยุทธ์ลำดับการโปะหนี้
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSimStrategy('snowball')}
+                  className={`p-2.5 rounded-lg border text-left transition ${
+                    simStrategy === 'snowball'
+                      ? 'border-[#006A63] bg-[#E6F3F2] text-[#004D48]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-heading font-bold">
+                    ปิดก้อนเล็กสุดก่อน
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    Snowball · เห็นผลปิดใบไว
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimStrategy('highest-payment')}
+                  className={`p-2.5 rounded-lg border text-left transition ${
+                    simStrategy === 'highest-payment'
+                      ? 'border-[#006A63] bg-[#E6F3F2] text-[#004D48]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-heading font-bold">
+                    ปิดค่างวดสูงก่อน
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    คืนสภาพคล่องรายเดือนแรงสุด
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-white border border-slate-200 p-3 flex items-center justify-between gap-2">
+              <span className="text-xs font-heading text-slate-600">
+                พลังเร่งปลดหนี้รวมต่อเดือน
+              </span>
+              <span className="text-sm font-num font-bold text-[#006A63]">
+                +฿{fmt(simulation.simulatedExtraBudget)}/เดือน
+              </span>
+            </div>
+          </div>
+
+          {/* Impact KPIs & Chart Column */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-lg border border-slate-200 p-3.5 bg-white">
+                <div className="text-[11px] font-heading text-slate-500 flex items-center gap-1">
+                  <CalendarClock className="w-3.5 h-3.5 text-[#006A63]" />
+                  <span>ปลดหนี้มีกำหนดครบ</span>
+                </div>
+                {simulation.totalFiniteDebt <= 0 ? (
+                  <div className="mt-1 text-base font-heading font-bold text-[#0F766E]">
+                    ไม่มีหนี้มีกำหนดคงค้าง
+                  </div>
+                ) : (
+                  <>
+                    <div className="mt-1 text-base sm:text-lg font-num font-bold text-[#006A63]">
+                      {simulation.simulatedPayoffMonths !== null
+                        ? `${simulation.simulatedPayoffMonths} เดือน (${simulation.simulatedDebtFreeMonth})`
+                        : 'มากกว่า 36 เดือน'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
+                      แผนเดิม:{' '}
+                      {simulation.baselinePayoffMonths !== null
+                        ? `${simulation.baselinePayoffMonths} เดือน`
+                        : '> 36 เดือน'}
+                      {simulation.monthsSaved > 0 && (
+                        <span className="ml-1.5 text-[#0F766E] font-semibold">
+                          (เร็วขึ้น {simulation.monthsSaved} เดือน)
+                        </span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 p-3.5 bg-white">
+                <div className="text-[11px] font-heading text-slate-500 flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                  <span>หนี้ก้อนแรกที่ปิดไวขึ้น</span>
+                </div>
+                {simulation.nextPayoffShift ? (
+                  <>
+                    <div className="mt-1 text-sm font-heading font-bold text-slate-900 truncate">
+                      {simulation.nextPayoffShift.name}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#0F766E] font-heading font-semibold">
+                      จบใน {simulation.nextPayoffShift.simulatedMonth} (เร็วขึ้น{' '}
+                      {simulation.nextPayoffShift.monthsEarlier} ด.)
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="mt-1 text-sm font-heading font-semibold text-slate-700">
+                      {simulation.simulatedExtraBudget > 0
+                        ? 'ทยอยลดยอดต้นเร็วขึ้น'
+                        : 'เพิ่มงบโปะเพื่อดูผล'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      หนี้มีกำหนดรวม ฿{fmtCompact(simulation.totalFiniteDebt)}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 p-3.5 bg-white">
+                <div className="text-[11px] font-heading text-slate-500 flex items-center gap-1">
+                  <TrendingDown className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <span>กระแสเงินสดดีขึ้น (12 ด.)</span>
+                </div>
+                <div className="mt-1 text-base sm:text-lg font-num font-bold text-[#0F766E]">
+                  +฿{fmtCompact(Math.max(0, simulation.horizonCashGain))}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
+                  จากงวดที่หมดไวขึ้นและรายจ่ายที่ลด
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 p-4 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span className="text-xs sm:text-sm font-heading font-semibold text-slate-800">
+                  เปรียบเทียบแผนเดิม vs แผนจำลอง
+                </span>
+                <div className="inline-flex p-0.5 rounded-md bg-slate-100 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setSimChartMode('debt')}
+                    className={`px-2.5 py-1 rounded text-[11px] font-heading font-medium transition ${
+                      simChartMode === 'debt'
+                        ? 'bg-white text-[#006A63] font-semibold'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    กราฟหนี้คงเหลือ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimChartMode('cash')}
+                    className={`px-2.5 py-1 rounded text-[11px] font-heading font-medium transition ${
+                      simChartMode === 'cash'
+                        ? 'bg-white text-[#006A63] font-semibold'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    กราฟเงินสดสะสม
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={simulation.monthlyComparison}
+                    margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis
+                      dataKey="month"
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      tickFormatter={(v) => `฿${fmtCompact(Number(v))}`}
+                      width={68}
+                    />
+                    <Tooltip
+                      formatter={(
+                        value: unknown,
+                        name: string | number | undefined
+                      ) => [`฿${fmt(Number(value) || 0)}`, String(name ?? '')]}
+                      contentStyle={{
+                        borderRadius: '8px',
+                        borderColor: '#E2E8F0',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px' }} />
+                    {simChartMode === 'debt' ? (
+                      <>
+                        <Line
+                          type="monotone"
+                          dataKey="baselineRemainingDebt"
+                          name="หนี้คงเหลือ (แผนเดิม)"
+                          stroke="#94A3B8"
+                          strokeWidth={2}
+                          strokeDasharray="5 5"
+                          dot={{ r: 2.5 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="simulatedRemainingDebt"
+                          name="หนี้คงเหลือ (แผนจำลอง)"
+                          stroke="#006A63"
+                          strokeWidth={2.5}
+                          dot={{ r: 3 }}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <Line
+                          type="monotone"
+                          dataKey="baselineCumulativeCash"
+                          name="เงินสดสะสม (แผนเดิม)"
+                          stroke="#94A3B8"
+                          strokeWidth={2}
+                          strokeDasharray="5 5"
+                          dot={{ r: 2.5 }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="simulatedCumulativeCash"
+                          name="เงินสดสะสม (แผนจำลอง)"
+                          stroke="#0F766E"
+                          strokeWidth={2.5}
+                          dot={{ r: 3 }}
+                        />
+                      </>
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 3: Live Dynamic Debt Priority Table */}
+      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900 flex items-center gap-2">
+              <Flame className="w-4 h-4 text-orange-600" />
+              <span>ลำดับความสำคัญในการปลดหนี้ (ดึงจากบัตรและภาระผ่อนจริง)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              เรียงลำดับอัตโนมัติตามจุดเสี่ยงวงเงิน งวดที่ใกล้หมด และยอดปิดจบไว (Snowball & Avalanche)
+            </p>
+          </div>
+          {debts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 text-xs font-heading text-slate-600">
+              <span>
+                หนี้คงค้างรวม:{' '}
+                <strong className="font-num text-slate-900">
+                  ฿{fmt(totalDebtBalance)}
+                </strong>
+              </span>
+              <span>
+                จ่ายต่อเดือน:{' '}
+                <strong className="font-num text-[#006A63]">
+                  ฿{fmt(totalDebtMonthlyPayment)}
+                </strong>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {debts.length === 0 ? (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-6 text-center space-y-1.5">
+            <CheckCircle2 className="w-7 h-7 text-[#0F766E] mx-auto" />
+            <div className="text-sm font-heading font-bold text-[#0F766E]">
+              ไม่พบภาระหนี้หรือยอดผ่อนคงค้างในแผนปัจจุบัน
+            </div>
+            <p className="text-xs text-slate-600">
+              กระแสเงินสดคงเหลือของคุณพร้อมสำหรับจัดสรรเข้าหมวดออมและลงทุนได้เต็มที่
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-800 text-white text-xs font-heading">
+                  <th className="py-2.5 px-3 rounded-tl-lg text-center">อันดับ</th>
+                  <th className="py-2.5 px-3">รายการหนี้ / บัตร</th>
+                  <th className="py-2.5 px-3 text-right">ยอดค้างคงเหลือ</th>
+                  <th className="py-2.5 px-3 text-right">ค่างวด/เดือน</th>
+                  <th className="py-2.5 px-3">เหลืออีก / คาดการณ์หมด</th>
+                  <th className="py-2.5 px-3">ระดับความเร่งด่วน</th>
+                  <th className="py-2.5 px-3 rounded-tr-lg">กลยุทธ์แนะนำ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {debts.map((d) => (
+                  <tr key={d.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 text-center font-num font-bold text-slate-700">
+                      {d.rank}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-slate-900">
+                          {d.name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-heading px-1.5 py-0.5 rounded border ${
+                            d.sourceType === 'credit-card'
+                              ? 'bg-[#E6F3F2] border-[#006A63]/20 text-[#006A63]'
+                              : 'bg-slate-100 border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {d.sourceType === 'credit-card'
+                            ? 'บัตรเครดิต'
+                            : 'ผ่อนหนี้'}
+                        </span>
+                        {d.isOverLimit && (
+                          <span className="text-[10px] font-heading font-semibold px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-700">
+                            เกินวงเงิน
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {d.type}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
+                      <div>฿{fmt(d.remainingBalance)}</div>
+                      {typeof d.utilizationPct === 'number' &&
+                        d.utilizationPct > 0 && (
+                          <div className="text-[10px] text-slate-500 font-heading">
+                            ใช้วงเงิน {d.utilizationPct.toFixed(0)}%
+                          </div>
+                        )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
+                      ฿{fmt(d.monthlyPayment)}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs font-heading text-slate-700 whitespace-nowrap">
+                      {d.hasOpenEnd ? (
+                        <span className="text-slate-500">
+                          ต่อเนื่อง (ไม่กำหนดสิ้นสุด)
+                        </span>
+                      ) : d.remainingMonths !== null && d.remainingMonths > 0 ? (
+                        <span>
+                          อีก{' '}
+                          <strong className="font-num text-slate-900">
+                            {d.remainingMonths}
+                          </strong>{' '}
+                          เดือน
+                          {d.estimatedEndMonth && (
+                            <span className="text-[#006A63] font-semibold">
+                              {' '}
+                              ({d.estimatedEndMonth})
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td
+                      className={`py-2.5 px-3 text-xs font-heading whitespace-nowrap ${urgencyBadgeClass(
+                        d.urgencyLevel
+                      )}`}
+                    >
+                      {d.urgency}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs text-slate-600">
+                      {d.strategy}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </section>
   );

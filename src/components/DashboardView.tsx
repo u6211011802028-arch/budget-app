@@ -32,8 +32,9 @@ import {
   BUDGET_CATEGORIES,
   DEFAULT_TARGET_PERCENTAGES,
   ESSENTIAL_SUBCATEGORIES,
-  RECOVERY_ROADMAP,
   computeAllCreditCardMetrics,
+  computeDynamicRecoveryRoadmap,
+  computeMonthlyCashflowChain,
   extractBlueCardFuelAmountForMonth,
   fmt,
   fmtCompact,
@@ -370,18 +371,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [exps, incData.total, totalExpense, proportionBasis, targets, blueCardFuelInMonth]);
 
+  // Dynamic Recovery Roadmap built from live cards & debts
+  const dynamicRoadmap = useMemo(
+    () => computeDynamicRecoveryRoadmap(state),
+    [state]
+  );
+
   // Monthly Trend Data for Real-time ComposedChart
   const monthlyTrendData = useMemo(() => {
+    const chain = computeMonthlyCashflowChain(state);
     return state.months.map((mon) => {
-      const incInfo = getMonthIncome(state, mon);
-      const inc = incInfo.total;
-      const exp = getMonthExpenses(state, mon, {
-        includeCarryOver: mon === m,
-      }).reduce((s, e) => s + e.amount, 0);
-      const effectiveNet =
-        incInfo.manualActualRemaining !== null
-          ? incInfo.manualActualRemaining
-          : inc - exp;
+      const row = chain[mon];
+      const inc = row ? row.totalWithRollover : 0;
+      const exp = row ? row.totalExpense : 0;
+      const effectiveNet = row ? row.effectiveRemaining : inc - exp;
       return {
         month: mon,
         รายรับ: Number(inc.toFixed(2)),
@@ -389,7 +392,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         กระแสเงินสดสุทธิ: Number(effectiveNet.toFixed(2)),
       };
     });
-  }, [state, m]);
+  }, [state]);
 
   // Monthly Net Summary & Previous-Month Comparison
   const monthlyNetComparison = useMemo(() => {
@@ -615,15 +618,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div
             className="text-xs text-slate-500 mt-2 truncate"
-            title={`รอบ 14: ฿${fmtCompact(incData.salary)} - กองทุนสำรองฯ ฿${fmtCompact(incData.effectiveProvidentFund)} = ฿${fmtCompact(incData.salaryNet14)} · รอบ 29: ฿${fmtCompact(incData.salary29)} - ปกส. ฿${fmtCompact(incData.effectiveSocialSecurity)} = ฿${fmtCompact(incData.salaryNet29)} · เสริม/อื่นๆ: ฿${fmtCompact(incData.side + incData.extrasTotal)}`}
+            title={`รายรับใหม่: ฿${fmtCompact(incData.newIncomeTotal)}${incData.rolloverFromPrevMonth > 0 ? ` · ยกมาจาก ${incData.rolloverSourceMonth}: +฿${fmtCompact(incData.rolloverFromPrevMonth)}` : ''} · รอบ 14: ฿${fmtCompact(incData.salary)} - กองทุนสำรองฯ ฿${fmtCompact(incData.effectiveProvidentFund)} = ฿${fmtCompact(incData.salaryNet14)} · รอบ 29: ฿${fmtCompact(incData.salary29)} - ปกส. ฿${fmtCompact(incData.effectiveSocialSecurity)} = ฿${fmtCompact(incData.salaryNet29)}`}
           >
-            {incData.salary29 > 0
-              ? `14 สุทธิ: ฿${fmtCompact(incData.salaryNet14)} · 29 สุทธิ: ฿${fmtCompact(incData.salaryNet29)}`
-              : incData.effectiveProvidentFund > 0
-              ? `รอบ 14 สุทธิ ฿${fmtCompact(incData.salaryNet14)}${incData.socialSecurity > 0 ? ' · รอเงินรอบ 29 เข้าก่อนหัก ปกส.' : ` (หัก PVD -฿${fmtCompact(incData.effectiveProvidentFund)})`}`
-              : incData.socialSecurity > 0
-              ? `เงินเดือน ฿${fmtCompact(incData.salary)} · รอเงินรอบ 29 เข้าก่อนหัก ปกส.`
-              : `เงินเดือน ฿${fmtCompact(incData.salary)} · เสริม/อื่นๆ ฿${fmtCompact(incData.side + incData.extrasTotal)}`}
+            {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
+              <span className="text-[#006A63] font-medium">
+                รับใหม่ ฿{fmtCompact(incData.newIncomeTotal)} + ยกมาจาก {incData.rolloverSourceMonth} ฿{fmtCompact(incData.rolloverFromPrevMonth)}
+              </span>
+            ) : incData.salary29 > 0 ? (
+              `14 สุทธิ: ฿${fmtCompact(incData.salaryNet14)} · 29 สุทธิ: ฿${fmtCompact(incData.salaryNet29)}`
+            ) : incData.effectiveProvidentFund > 0 ? (
+              `รอบ 14 สุทธิ ฿${fmtCompact(incData.salaryNet14)}${incData.socialSecurity > 0 ? ' · รอเงินรอบ 29 เข้าก่อนหัก ปกส.' : ` (หัก PVD -฿${fmtCompact(incData.effectiveProvidentFund)})`}`
+            ) : incData.socialSecurity > 0 ? (
+              `เงินเดือน ฿${fmtCompact(incData.salary)} · รอเงินรอบ 29 เข้าก่อนหัก ปกส.`
+            ) : (
+              `เงินเดือน ฿${fmtCompact(incData.salary)} · เสริม/อื่นๆ ฿${fmtCompact(incData.side + incData.extrasTotal)}`
+            )}
           </div>
         </div>
 
@@ -740,6 +749,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         calculatedCashInHand={cashInHandNow}
         unpaidTotal={unpaidTotal}
         manualActualRemaining={incData.manualActualRemaining}
+        rolloverFromPrevMonth={incData.rolloverFromPrevMonth}
+        rolloverSourceMonth={incData.rolloverSourceMonth}
         onUpdateManualActualRemaining={onUpdateManualActualRemaining}
       />
 
@@ -1706,11 +1717,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-                <h3 className="text-base font-heading font-bold text-slate-900 mb-3">
-                  แผนฟื้นฟูสภาพคล่อง 4 ขั้นตอน
-                </h3>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-base font-heading font-bold text-slate-900">
+                    แผนฟื้นฟูสภาพคล่องอัตโนมัติ (จากข้อมูลจริง)
+                  </h3>
+                  <span className="text-[11px] font-heading font-medium text-[#006A63]">
+                    อัปเดตเรียลไทม์
+                  </span>
+                </div>
                 <div className="divide-y divide-slate-100">
-                  {RECOVERY_ROADMAP.map((step) => (
+                  {dynamicRoadmap.map((step) => (
                     <div key={step.step} className="py-3 first:pt-1 last:pb-1">
                       <div
                         className={`text-sm font-heading font-semibold ${

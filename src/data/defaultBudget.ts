@@ -5,9 +5,13 @@ import {
   CreditCardId,
   CreditCardInstallment,
   DebtPriorityItem,
+  DebtSimulationResult,
   EssentialSubcategory,
   ExpenseItem,
+  MonthCashflowInfo,
   MonthExpenseView,
+  ProjectionMonthRow,
+  RecoveryRoadmapStep,
   TargetPercentages,
 } from '../types/budget';
 
@@ -819,116 +823,162 @@ export const DEFAULT_BUDGET_STATE: BudgetState = {
   ],
 };
 
-export const DEBT_PRIORITIES: DebtPriorityItem[] = [
-  {
-    rank: 1,
-    name: 'กู้ชอปปี้600',
-    monthlyPayment: 600,
-    type: 'ดอกเบี้ยสูงรายวัน',
-    urgency: 'เร่งด่วนอันดับ 1',
-    urgencyLevel: 'critical',
-    strategy: 'ปิดยอดเต็มจำนวนทันทีเพื่อตัดวงจรดอกเบี้ยสะสม',
-  },
-  {
-    rank: 2,
-    name: 'บัตรกสิกร1',
-    monthlyPayment: 100,
-    type: 'บัตรเครดิต',
-    urgency: 'เร่งด่วนอันดับ 2',
-    urgencyLevel: 'critical',
-    strategy: 'ยอดคงค้างน้อย ปิดจบได้ทันที ลดจำนวนบัญชีหนี้',
-  },
-  {
-    rank: 3,
-    name: 'บัตรเซ็นทรัล2',
-    monthlyPayment: 300,
-    type: 'บัตรเครดิต',
-    urgency: 'เร่งด่วนอันดับ 3',
-    urgencyLevel: 'medium',
-    strategy: 'ปิดยอดในรอบบิลถัดไป สร้างความสำเร็จตามวิธี Snowball',
-  },
-  {
-    rank: 4,
-    name: 'บัตรบรูการ์ด',
-    monthlyPayment: 600,
-    type: 'สินเชื่อ/บัตรกดเงินสด',
-    urgency: 'ปานกลาง',
-    urgencyLevel: 'medium',
-    strategy: 'เร่งปิดยอดเพื่อลดค่าธรรมเนียมและดอกเบี้ย',
-  },
-  {
-    rank: 5,
-    name: 'บัตรเซ็นทรัล1',
-    monthlyPayment: 1666.67,
-    type: 'บัตรเครดิตผ่อนสินค้า',
-    urgency: 'เฝ้าระวังปกติ',
-    urgencyLevel: 'normal',
-    strategy: 'ผ่อนชำระตรงเวลา หมดงวดใน ธ.ค. 69 คืนสภาพคล่อง 1,666.67 บาท',
-  },
-  {
-    rank: 6,
-    name: 'บัตรKTC',
-    monthlyPayment: 2400,
-    type: 'บัตรเครดิต',
-    urgency: 'เฝ้าระวังปกติ',
-    urgencyLevel: 'normal',
-    strategy: 'ชำระตรงเวลาเพื่อรักษาประวัติเครดิตบูโรที่ดี',
-  },
-  {
-    rank: 7,
-    name: 'บัตรกสิกร2',
-    monthlyPayment: 3100,
-    type: 'บัตรเครดิต',
-    urgency: 'สำคัญสูง',
-    urgencyLevel: 'high',
-    strategy: 'ยอดคงค้าง 3,100 บาท งดรูดเพิ่มเด็ดขาด และเร่งตัดเงินต้น',
-  },
-  {
-    rank: 8,
-    name: 'ชอปปี้ (SPayLater)',
-    monthlyPayment: 5000,
-    type: 'สินเชื่อผ่อนชำระ',
-    urgency: 'ทยอยลดลง',
-    urgencyLevel: 'positive',
-    strategy: 'ยอดผ่อนลดลงทุกเดือนจนหมดใน เม.ย. 70',
-  },
-  {
-    rank: 9,
-    name: 'ผ่อนรถ',
-    monthlyPayment: 5196,
-    type: 'สินเชื่อเช่าซื้อ',
-    urgency: 'ภาระคงที่',
-    urgencyLevel: 'normal',
-    strategy: 'จ่ายตรงกำหนดทุกวันที่ 10-25',
-  },
+const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+
+export const THAI_MONTHS_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
 ];
 
-export const RECOVERY_ROADMAP = [
-  {
-    step: '01',
-    title: 'ปิดหนี้ก้อนเล็กทันที (Snowball Method)',
-    desc: 'ปิดกู้ชอปปี้ (600), บัตรกสิกร1 (100), เซ็นทรัล2 (300) → เพิ่มสภาพคล่อง +1,000 บาท/เดือน',
-    highlight: true,
-  },
-  {
-    step: '02',
-    title: 'สิ้นสุดงวดผ่อนบัตรเซ็นทรัล1 (ธ.ค. 69)',
-    desc: 'ค่างวดผ่อนสินค้า 1,666.67 บาท หมดลงหลัง ธ.ค. 69 → คืนสภาพคล่อง +1,666.67 บาท/เดือน',
-    highlight: false,
-  },
-  {
-    step: '03',
-    title: 'ค่างวดชอปปี้ (SPayLater) ลดลงจนหมดใน เม.ย. 70',
-    desc: 'ยอดผ่อนทยอยลดจาก 5,000 จนเป็น 0 ใน เม.ย. 70 → กระแสเงินสดพลิกบวก +3,845 บาท',
-    highlight: false,
-  },
-  {
-    step: '04',
-    title: 'รักษาวินัยค่าใช้จ่ายจำเป็น & ส่วนตัว',
-    desc: 'คุมค่าใช้จ่ายจำเป็นให้คงที่ ~4,664 บาท และงดสร้างหนี้ใหม่ต่อเนื่อง',
-    highlight: false,
-  },
-];
+export function getCurrentThaiMonthLabel(now: Date = new Date()): string {
+  const mIdx = now.getMonth();
+  const beShort = String((now.getFullYear() + 543) % 100).padStart(2, '0');
+  return `${THAI_MONTHS_SHORT[mIdx]} ${beShort}`;
+}
+
+export function parseThaiMonthIndex(label: string): number | null {
+  const parts = String(label || '').trim().split(/\s+/);
+  if (parts.length !== 2) return null;
+  const mIdx = THAI_MONTHS_SHORT.indexOf(parts[0]);
+  const rawYr = parseInt(parts[1], 10);
+  if (mIdx === -1 || isNaN(rawYr)) return null;
+  const beYear = rawYr >= 2400 ? rawYr : rawYr < 100 ? 2500 + rawYr : rawYr + 543;
+  return beYear * 12 + mIdx;
+}
+
+export function formatThaiMonthFromIndex(idx: number): string {
+  const mIdx = ((idx % 12) + 12) % 12;
+  const beYear = Math.floor(idx / 12);
+  const shortYr = String(beYear % 100).padStart(2, '0');
+  return `${THAI_MONTHS_SHORT[mIdx]} ${shortYr}`;
+}
+
+export interface AutoMonthSyncResult {
+  state: BudgetState;
+  didAutoAdvance: boolean;
+  previousActiveMonth: string;
+  currentCalendarMonth: string;
+  createdMonths: string[];
+}
+
+export function ensureUpToCurrentCalendarMonth(
+  state: BudgetState,
+  now: Date = new Date()
+): AutoMonthSyncResult {
+  const currentCalendarMonth = getCurrentThaiMonthLabel(now);
+  const currIdx = parseThaiMonthIndex(currentCalendarMonth);
+  const prevActive = state.activeMonth;
+  if (currIdx === null || !Array.isArray(state.months) || state.months.length === 0) {
+    return {
+      state,
+      didAutoAdvance: false,
+      previousActiveMonth: prevActive,
+      currentCalendarMonth,
+      createdMonths: [],
+    };
+  }
+
+  let nextMonths = [...state.months];
+  let nextIncomes = { ...state.incomes };
+  let nextExpenses = state.expenses.map((exp) => ({
+    ...exp,
+    amounts: { ...exp.amounts },
+    paid: { ...exp.paid },
+  }));
+  const createdMonths: string[] = [];
+
+  const parsedEntries = nextMonths
+    .map((mon) => ({ mon, idx: parseThaiMonthIndex(mon) }))
+    .filter((entry): entry is { mon: string; idx: number } => entry.idx !== null);
+  const maxMonthIdx = parsedEntries.reduce((max, e) => Math.max(max, e.idx), -1);
+
+  if (!nextMonths.includes(currentCalendarMonth) && maxMonthIdx >= 0 && currIdx > maxMonthIdx) {
+    for (let idx = maxMonthIdx + 1; idx <= currIdx; idx++) {
+      const newMon = formatThaiMonthFromIndex(idx);
+      if (nextMonths.includes(newMon)) continue;
+      const lastMon = nextMonths[nextMonths.length - 1];
+      const prevInc = nextIncomes[lastMon] || {
+        salary: 21000,
+        salary29: 0,
+        side: 0,
+        extras: [],
+        socialSecurity: 0,
+        providentFund: 0,
+      };
+
+      nextExpenses.forEach((exp) => {
+        const hasPre = Object.prototype.hasOwnProperty.call(exp.amounts, newMon);
+        const endIdx = exp.recurringEndMonth
+          ? parseThaiMonthIndex(exp.recurringEndMonth)
+          : null;
+        const endedBefore = endIdx !== null && idx > endIdx;
+        const endedAtPrev =
+          !!exp.recurringEndMonth && exp.recurringEndMonth === lastMon;
+
+        const nextAmt = hasPre
+          ? Number(exp.amounts[newMon]) || 0
+          : endedBefore || endedAtPrev
+          ? 0
+          : Number(exp.amounts[lastMon]) || 0;
+        exp.amounts[newMon] = nextAmt;
+        if (typeof exp.paid[newMon] !== 'boolean') {
+          exp.paid[newMon] = false;
+        }
+      });
+
+      nextMonths.push(newMon);
+      nextIncomes[newMon] = {
+        salary: Number(prevInc.salary) || 0,
+        salary29: Number(prevInc.salary29) || 0,
+        side: 0,
+        extras: [],
+        socialSecurity: Number(prevInc.socialSecurity) || 0,
+        providentFund: Number(prevInc.providentFund) || 0,
+      };
+      createdMonths.push(newMon);
+    }
+  }
+
+  const activeIdx = parseThaiMonthIndex(prevActive);
+  const shouldSwitchActive =
+    nextMonths.includes(currentCalendarMonth) &&
+    prevActive !== currentCalendarMonth &&
+    (activeIdx === null || activeIdx < currIdx);
+
+  if (!shouldSwitchActive && createdMonths.length === 0) {
+    return {
+      state,
+      didAutoAdvance: false,
+      previousActiveMonth: prevActive,
+      currentCalendarMonth,
+      createdMonths: [],
+    };
+  }
+
+  return {
+    state: {
+      ...state,
+      months: nextMonths,
+      activeMonth: shouldSwitchActive ? currentCalendarMonth : prevActive,
+      incomes: nextIncomes,
+      expenses: nextExpenses,
+    },
+    didAutoAdvance: shouldSwitchActive,
+    previousActiveMonth: prevActive,
+    currentCalendarMonth,
+    createdMonths,
+  };
+}
 
 export function fmt(num: number): string {
   const val = Number(num) || 0;
@@ -945,7 +995,7 @@ export function fmtCompact(num: number): string {
   });
 }
 
-export function getMonthIncome(state: BudgetState, month: string) {
+export function getBaseMonthIncome(state: BudgetState, month: string) {
   const inc = state.incomes[month] || {
     salary: 0,
     salary29: 0,
@@ -974,6 +1024,7 @@ export function getMonthIncome(state: BudgetState, month: string) {
     Number.isFinite(inc.manualActualRemaining)
       ? inc.manualActualRemaining
       : null;
+  const total = round2(grossTotal - deductionsTotal);
   return {
     salary,
     salary29,
@@ -990,8 +1041,95 @@ export function getMonthIncome(state: BudgetState, month: string) {
     effectiveSocialSecurity,
     effectiveProvidentFund,
     deductionsTotal,
-    total: grossTotal - deductionsTotal,
+    newIncomeTotal: total,
+    total,
     manualActualRemaining,
+  };
+}
+
+export function computeMonthlyCashflowChain(
+  state: BudgetState
+): Record<string, MonthCashflowInfo> {
+  const map: Record<string, MonthCashflowInfo> = {};
+  let prevEffective = 0;
+  let prevSourceType: 'manual' | 'calculated' | 'none' = 'none';
+  let prevMonth: string | null = null;
+
+  const activeOrd = parseThaiMonthIndex(state.activeMonth);
+  const calOrd = parseThaiMonthIndex(getCurrentThaiMonthLabel());
+  const cutoffOrd =
+    activeOrd !== null && calOrd !== null
+      ? Math.min(activeOrd, calOrd)
+      : activeOrd ?? calOrd;
+  const activeIdx = Math.max(0, state.months.indexOf(state.activeMonth));
+
+  state.months.forEach((mon, idx) => {
+    const base = getBaseMonthIncome(state, mon);
+    const rollover = idx > 0 && prevEffective > 0 ? round2(prevEffective) : 0;
+    const rolloverSourceType =
+      idx > 0 && rollover > 0 ? prevSourceType : 'none';
+    const rolloverSourceMonth = idx > 0 && rollover > 0 ? prevMonth : null;
+
+    const monOrd = parseThaiMonthIndex(mon);
+    const isElapsedOrActive =
+      monOrd !== null && cutoffOrd !== null
+        ? monOrd <= cutoffOrd
+        : idx <= activeIdx;
+
+    const exps = getMonthExpenses(state, mon, {
+      includeCarryOver: isElapsedOrActive,
+    });
+    const regularExpenseTotal = round2(
+      exps.filter((e) => !e.isCarryOver).reduce((s, e) => s + e.amount, 0)
+    );
+    const carryOverExpenseTotal = round2(
+      exps.filter((e) => e.isCarryOver).reduce((s, e) => s + e.amount, 0)
+    );
+    const totalExpense = round2(regularExpenseTotal + carryOverExpenseTotal);
+    const totalWithRollover = round2(base.newIncomeTotal + rollover);
+    const calculatedNet = round2(totalWithRollover - totalExpense);
+    const effectiveRemaining =
+      base.manualActualRemaining !== null
+        ? round2(base.manualActualRemaining)
+        : calculatedNet;
+
+    map[mon] = {
+      month: mon,
+      newIncomeTotal: base.newIncomeTotal,
+      rolloverFromPrevMonth: rollover,
+      rolloverSourceMonth,
+      rolloverSourceType,
+      totalWithRollover,
+      regularExpenseTotal,
+      carryOverExpenseTotal,
+      totalExpense,
+      calculatedNet,
+      manualActualRemaining: base.manualActualRemaining,
+      effectiveRemaining,
+    };
+
+    prevEffective = effectiveRemaining;
+    prevSourceType =
+      base.manualActualRemaining !== null ? 'manual' : 'calculated';
+    prevMonth = mon;
+  });
+
+  return map;
+}
+
+export function getMonthIncome(state: BudgetState, month: string) {
+  const base = getBaseMonthIncome(state, month);
+  const chain = computeMonthlyCashflowChain(state);
+  const info = chain[month];
+  const rolloverFromPrevMonth = info ? info.rolloverFromPrevMonth : 0;
+  const rolloverSourceMonth = info ? info.rolloverSourceMonth : null;
+  const rolloverSourceType = info ? info.rolloverSourceType : ('none' as const);
+  return {
+    ...base,
+    rolloverFromPrevMonth,
+    rolloverSourceMonth,
+    rolloverSourceType,
+    total: round2(base.newIncomeTotal + rolloverFromPrevMonth),
   };
 }
 
@@ -1099,6 +1237,7 @@ export function getMonthExpenses(
   }
 
   const carryOvers: MonthExpenseView[] = [];
+  const immediatePrevIdx = targetIdx - 1;
   for (let prevIdx = 0; prevIdx < targetIdx; prevIdx++) {
     const prevMon = state.months[prevIdx];
     state.expenses.forEach((exp) => {
@@ -1108,14 +1247,16 @@ export function getMonthExpenses(
       const settledTarget = exp.settledInMonth?.[prevMon];
 
       if (!isPaidInPrev) {
-        carryOvers.push({
-          ...exp,
-          amount: prevAmt,
-          isPaid: false,
-          sourceMonth: prevMon,
-          isCarryOver: true,
-          carryOverKey: `${exp.id}::${prevMon}`,
-        });
+        if (prevIdx === immediatePrevIdx) {
+          carryOvers.push({
+            ...exp,
+            amount: prevAmt,
+            isPaid: false,
+            sourceMonth: prevMon,
+            isCarryOver: true,
+            carryOverKey: `${exp.id}::${prevMon}`,
+          });
+        }
       } else if (settledTarget === month) {
         carryOvers.push({
           ...exp,
@@ -2011,6 +2152,890 @@ export function findSimilarExpensePairs(
 
   return pairs.sort((a, b) => b.score - a.score).slice(0, limit);
 }
+
+export function computeDynamicDebtPortfolio(
+  state: BudgetState
+): DebtPriorityItem[] {
+  const cardMetrics = computeAllCreditCardMetrics(state);
+  const cards = resolveCreditCards(state.creditCards);
+  const linkedExpenseIds = new Set<number>();
+
+  cardMetrics.forEach((cm) => {
+    if (cm.linkedExpense) {
+      linkedExpenseIds.add(cm.linkedExpense.id);
+    }
+  });
+  state.expenses.forEach((exp) => {
+    const matched = findMatchingCreditCardId(cards, exp.name, exp.id);
+    if (matched) linkedExpenseIds.add(exp.id);
+  });
+
+  type RawDebtEntry = Omit<DebtPriorityItem, 'rank'> & { score: number };
+  const entries: RawDebtEntry[] = [];
+
+  // 1. All credit cards with balance or active monthly obligation
+  cardMetrics.forEach((cm) => {
+    const monthly = round2(cm.referenceMonthlyPayment);
+    const bal = round2(cm.usedAmount);
+    if (bal <= 0 && monthly <= 0) return;
+
+    const isZeroInst = cm.activeInstallmentsCount > 0 && cm.generalUsedAmount <= 0;
+    const isOver = cm.creditLimit > 0 && cm.availableLimit < 0;
+    const isHighUtil = cm.creditLimit > 0 && cm.utilizationPct >= 75;
+    const cardType = isZeroInst
+      ? `บัตรเครดิตผ่อน 0% (${cm.activeInstallmentsCount} รายการ)`
+      : cm.activeInstallmentsCount > 0
+      ? `บัตรเครดิต + ผ่อน 0% (${cm.activeInstallmentsCount})`
+      : cm.card.isCustom
+      ? cm.card.issuerLabel || 'บัตรเครดิต / สินเชื่อ'
+      : 'บัตรเครดิต';
+
+    let urgency = 'ภาระปกติ';
+    let urgencyLevel: DebtPriorityItem['urgencyLevel'] = 'normal';
+    let score = 50;
+    let strategy = '';
+
+    if (isOver) {
+      urgency = 'เกินวงเงิน · เร่งด่วนมาก';
+      urgencyLevel = 'critical';
+      score = 5;
+      strategy = `เกินวงเงิน ฿${fmt(Math.abs(cm.availableLimit))} งดรูดเพิ่มและเร่งลดต้นทันที`;
+    } else if (!cm.hasInfiniteOrOpenEnd && bal > 0 && bal <= 1500) {
+      urgency = 'ปิดจบได้ทันที (Snowball)';
+      urgencyLevel = 'critical';
+      score = 10 + bal / 1000;
+      strategy = `ยอดค้างเพียง ฿${fmt(bal)} ปิดจบได้ทันที เพื่อลดจำนวนบัญชีหนี้และปลดสภาพคล่อง +฿${fmtCompact(monthly || bal)}/ด.`;
+    } else if (isHighUtil) {
+      urgency = `ใช้วงเงินสูง ${cm.utilizationPct.toFixed(0)}%`;
+      urgencyLevel = 'high';
+      score = 20 + bal / 10000;
+      strategy = `ใช้วงเงิน ${cm.utilizationPct.toFixed(1)}% ควรเร่งตัดยอดลงต่ำกว่า 50% เพื่อลดดอกเบี้ยและคืนวงเงิน`;
+    } else if (
+      !cm.hasInfiniteOrOpenEnd &&
+      cm.remainingMonths !== null &&
+      cm.remainingMonths > 0 &&
+      cm.remainingMonths <= 6
+    ) {
+      urgency = `ใกล้หมด (${cm.remainingMonths} งวด)`;
+      urgencyLevel = 'positive';
+      score = 30 + cm.remainingMonths;
+      strategy = cm.estimatedEndMonth
+        ? `ชำระตรงเวลา หมดงวดใน ${cm.estimatedEndMonth} (อีก ${cm.remainingMonths} ด.) → คืนสภาพคล่อง +฿${fmt(monthly)}/ด.`
+        : `เหลืออีก ${cm.remainingMonths} เดือนจะปิดยอดได้ครบ`;
+    } else if (!cm.hasInfiniteOrOpenEnd && bal > 0) {
+      urgency = 'มีกำหนดปิดจบชัดเจน';
+      urgencyLevel = 'medium';
+      score = 45 + (cm.remainingMonths || 12);
+      strategy = cm.estimatedEndMonth
+        ? `ยอดคงเหลือ ฿${fmt(bal)} · ครบกำหนด ${cm.estimatedEndMonth} (${cm.remainingMonths} ด.)`
+        : `ยอดคงเหลือ ฿${fmt(bal)} ทยอยตัดต้นให้สม่ำเสมอ`;
+    } else {
+      urgency = cm.isSharedLimit ? 'วงเงินร่วม 1–3 · หมุนเวียน' : 'ภาระต่อเนื่อง';
+      urgencyLevel = 'normal';
+      score = 65 + (monthly > 0 ? Math.min(20, 1000 / monthly) : 10);
+      strategy = `ชำระรอบเดือนละ ฿${fmt(monthly)} งดก่อหนี้เพิ่มและหากมีเงินเหลือแนะนำโปะตัดต้น`;
+    }
+
+    entries.push({
+      id: `card:${cm.card.id}`,
+      name: cm.card.name,
+      sourceType: 'credit-card',
+      monthlyPayment: monthly,
+      remainingBalance: bal,
+      remainingMonths: cm.hasInfiniteOrOpenEnd ? null : cm.remainingMonths,
+      estimatedEndMonth: cm.hasInfiniteOrOpenEnd ? null : cm.estimatedEndMonth,
+      hasOpenEnd: cm.hasInfiniteOrOpenEnd,
+      utilizationPct: cm.creditLimit > 0 ? cm.utilizationPct : undefined,
+      isOverLimit: isOver,
+      type: cardType,
+      urgency,
+      urgencyLevel,
+      strategy,
+      score,
+    });
+  });
+
+  // 2. Non-card debt expenses (ภาระผ่อนหนี้ 30% not linked to any card)
+  const activeMon = state.activeMonth;
+  const activeIdxInMonths = state.months.indexOf(activeMon);
+  const startScanIdx = activeIdxInMonths >= 0 ? activeIdxInMonths : 0;
+
+  state.expenses.forEach((exp) => {
+    if (exp.category !== 'ภาระผ่อนหนี้ (30%)') return;
+    if (linkedExpenseIds.has(exp.id)) return;
+
+    const seq = buildFutureMonthSequence(
+      state.months,
+      state.months[0] || activeMon,
+      36
+    );
+    const orderedKeys: string[] = [];
+    const seen = new Set<string>();
+    seq.forEach((entry) => {
+      if (
+        entry.isExisting ||
+        Object.prototype.hasOwnProperty.call(exp.amounts || {}, entry.month)
+      ) {
+        orderedKeys.push(entry.month);
+        seen.add(entry.month);
+      }
+    });
+    Object.keys(exp.amounts || {}).forEach((k) => {
+      if (!seen.has(k)) orderedKeys.push(k);
+    });
+
+    const activePos = orderedKeys.indexOf(activeMon);
+    const scanKeys =
+      activePos >= 0
+        ? orderedKeys.slice(activePos)
+        : orderedKeys.slice(startScanIdx);
+
+    const unpaidFuture: { month: string; amount: number }[] = [];
+    let latestAmt = Number(exp.amounts?.[activeMon]) || 0;
+    scanKeys.forEach((mon) => {
+      const amt = Number(exp.amounts?.[mon]) || 0;
+      if (amt > 0) {
+        if (latestAmt <= 0) latestAmt = amt;
+        if (!exp.paid?.[mon]) {
+          unpaidFuture.push({ month: mon, amount: amt });
+        }
+      }
+    });
+
+    // Also include unpaid carry-over prior to activeMonth
+    const unpaidPrior = orderedKeys
+      .slice(0, activePos >= 0 ? activePos : 0)
+      .reduce((sum, mon) => {
+        const amt = Number(exp.amounts?.[mon]) || 0;
+        return amt > 0 && !exp.paid?.[mon] ? sum + amt : sum;
+      }, 0);
+
+    const currentMonthly = Number(exp.amounts?.[activeMon]) || latestAmt;
+    if (currentMonthly <= 0 && unpaidFuture.length === 0 && unpaidPrior <= 0) {
+      return;
+    }
+
+    const lastExistingMonth = state.months[state.months.length - 1];
+    const lastExistingAmt = Number(exp.amounts?.[lastExistingMonth]) || 0;
+    const isOpenEnd =
+      !exp.recurringEndMonth &&
+      lastExistingAmt > 0 &&
+      unpaidFuture.some((u) => u.month === lastExistingMonth);
+
+    const remainingBalance = round2(
+      unpaidPrior + unpaidFuture.reduce((s, u) => s + u.amount, 0)
+    );
+    const remainingMonths = isOpenEnd ? null : unpaidFuture.length;
+    const estimatedEndMonth =
+      !isOpenEnd && unpaidFuture.length > 0
+        ? unpaidFuture[unpaidFuture.length - 1].month
+        : null;
+
+    const lowerName = exp.name.toLowerCase();
+    const isHighInterestHint =
+      lowerName.includes('กู้') ||
+      lowerName.includes('ดอก') ||
+      lowerName.includes('สินเชื่อ');
+    const isAutoLoanHint =
+      lowerName.includes('รถ') || lowerName.includes('บ้าน') || lowerName.includes('คอนโด');
+
+    const debtType = isAutoLoanHint
+      ? 'สินเชื่อเช่าซื้อ / ผ่อนชำระ'
+      : isHighInterestHint
+      ? 'สินเชื่อ / เงินกู้ดอกเบี้ยสูง'
+      : 'ภาระผ่อนหนี้';
+
+    let urgency = 'ภาระปกติ';
+    let urgencyLevel: DebtPriorityItem['urgencyLevel'] = 'normal';
+    let score = 55;
+    let strategy = '';
+
+    if (isHighInterestHint && remainingBalance > 0 && remainingBalance <= 3000) {
+      urgency = 'เร่งด่วน · ปิดจบไว';
+      urgencyLevel = 'critical';
+      score = 6;
+      strategy = `ยอดรวมเหลือ ฿${fmt(remainingBalance)} แนะนำปิดจบเพื่อตัดดอกเบี้ยและคืนสภาพคล่อง +฿${fmtCompact(currentMonthly)}/ด.`;
+    } else if (!isOpenEnd && remainingBalance > 0 && remainingBalance <= 2000) {
+      urgency = 'ปิดจบได้ทันที (Snowball)';
+      urgencyLevel = 'critical';
+      score = 12 + remainingBalance / 1000;
+      strategy = `ยอดคงเหลือ ฿${fmt(remainingBalance)} (${remainingMonths} งวด) ปิดจบไวเพื่อเพิ่มเงินเหลือใช้รายเดือน`;
+    } else if (!isOpenEnd && remainingMonths !== null && remainingMonths <= 6) {
+      const amountsVary =
+        unpaidFuture.length > 1 &&
+        unpaidFuture.some((u) => Math.abs(u.amount - unpaidFuture[0].amount) > 5);
+      urgency = amountsVary ? 'ทยอยลดลงอัตโนมัติ' : `ใกล้หมด (${remainingMonths} งวด)`;
+      urgencyLevel = 'positive';
+      score = 32 + remainingMonths;
+      strategy = estimatedEndMonth
+        ? `ยอดค้างรวม ฿${fmt(remainingBalance)} · หมดภาระใน ${estimatedEndMonth} (คืนสภาพคล่อง +฿${fmtCompact(currentMonthly)}/ด.)`
+        : `ยอดค้างรวม ฿${fmt(remainingBalance)} (อีก ${remainingMonths} งวด)`;
+    } else if (!isOpenEnd && remainingBalance > 0) {
+      urgency = 'มีกำหนดสิ้นสุดชัดเจน';
+      urgencyLevel = 'medium';
+      score = 48 + (remainingMonths || 12);
+      strategy = estimatedEndMonth
+        ? `ยอดค้างรวม ฿${fmt(remainingBalance)} · สิ้นสุด ${estimatedEndMonth} (${remainingMonths} งวด)`
+        : `ยอดค้างรวม ฿${fmt(remainingBalance)}`;
+    } else {
+      urgency = 'ภาระคงที่ต่อเนื่อง';
+      urgencyLevel = 'normal';
+      score = 72;
+      strategy = `จ่ายตรงกำหนด ฿${fmt(currentMonthly)}/เดือน${
+        exp.note && exp.note !== '-' ? ` (${exp.note})` : ''
+      }`;
+    }
+
+    entries.push({
+      id: `exp:${exp.id}`,
+      name: exp.name,
+      sourceType: 'expense-debt',
+      monthlyPayment: round2(currentMonthly),
+      remainingBalance,
+      remainingMonths,
+      estimatedEndMonth,
+      hasOpenEnd: isOpenEnd,
+      type: debtType,
+      urgency,
+      urgencyLevel,
+      strategy,
+      score,
+    });
+  });
+
+  return entries
+    .sort((a, b) => {
+      if (a.score !== b.score) return a.score - b.score;
+      return a.remainingBalance - b.remainingBalance;
+    })
+    .map(({ score: _score, ...rest }, idx) => ({
+      ...rest,
+      rank: idx + 1,
+    }));
+}
+
+export function computeDynamicRecoveryRoadmap(
+  state: BudgetState
+): RecoveryRoadmapStep[] {
+  const debts = computeDynamicDebtPortfolio(state);
+  const steps: RecoveryRoadmapStep[] = [];
+  const activeMonth = state.activeMonth;
+  const targets = resolveTargetPercentages(state.targetPercentages);
+
+  // Step 01: Quick-win small debts (Snowball) or Over-limit urgent actions
+  const urgentOrSmall = debts
+    .filter(
+      (d) =>
+        d.isOverLimit ||
+        (d.remainingBalance > 0 && d.remainingBalance <= 3500 && d.monthlyPayment > 0)
+    )
+    .slice(0, 3);
+
+  if (urgentOrSmall.length > 0) {
+    const namesSummary = urgentOrSmall
+      .map((d) => `${d.name} (฿${fmtCompact(d.remainingBalance)})`)
+      .join(', ');
+    const unlockedMonthly = urgentOrSmall.reduce(
+      (s, d) => s + d.monthlyPayment,
+      0
+    );
+    steps.push({
+      step: '01',
+      title: 'ปิดหนี้ก้อนเล็ก / จุดวิกฤตก่อน (Snowball)',
+      desc: `โฟกัสปิด ${namesSummary} → ปลดล็อกกระแสเงินสดคืนทันที ~+฿${fmtCompact(unlockedMonthly)}/เดือน`,
+      highlight: true,
+    });
+  } else if (debts.length > 0) {
+    const first = debts[0];
+    steps.push({
+      step: '01',
+      title: `โฟกัสจัดการ "${first.name}" เป็นลำดับแรก`,
+      desc: first.strategy,
+      highlight: true,
+    });
+  } else {
+    steps.push({
+      step: '01',
+      title: 'ปลอดภาระหนี้ในรอบปัจจุบัน',
+      desc: 'ไม่พบภาระหนี้หรือยอดผ่อนค้างชำระ สามารถนำกระแสเงินสดไปเพิ่มเงินออมและลงทุนได้เต็มที่',
+      highlight: true,
+    });
+  }
+
+  // Step 02 & 03: Nearest upcoming finite debt payoff milestones
+  const finiteMilestones = debts
+    .filter(
+      (d) =>
+        !d.hasOpenEnd &&
+        d.remainingMonths !== null &&
+        d.remainingMonths > 0 &&
+        d.estimatedEndMonth
+    )
+    .sort((a, b) => (a.remainingMonths || 99) - (b.remainingMonths || 99));
+
+  const seenTitles = new Set<string>(urgentOrSmall.map((u) => u.id));
+  const pickedMilestones = finiteMilestones
+    .filter((d) => !seenTitles.has(d.id) || (d.remainingMonths || 0) >= 2)
+    .slice(0, 2);
+
+  pickedMilestones.forEach((mItem, idx) => {
+    steps.push({
+      step: String(steps.length + 1).padStart(2, '0'),
+      title: `สิ้นสุดงวด "${mItem.name}" (${mItem.estimatedEndMonth})`,
+      desc:
+        idx === 0
+          ? `เหลืออีก ${mItem.remainingMonths} เดือน (คงเหลือ ฿${fmtCompact(mItem.remainingBalance)}) → คืนสภาพคล่อง +฿${fmt(mItem.monthlyPayment)}/เดือน`
+          : `ผ่อนอีก ${mItem.remainingMonths} เดือนจนหมดใน ${mItem.estimatedEndMonth} → เพิ่มกระแสเงินสดอีก +฿${fmt(mItem.monthlyPayment)}/เดือน`,
+      highlight: false,
+    });
+  });
+
+  if (steps.length < 3 && debts.length > 1) {
+    const ongoing = debts.find((d) => d.hasOpenEnd) || debts[1];
+    if (ongoing) {
+      steps.push({
+        step: String(steps.length + 1).padStart(2, '0'),
+        title: `ควบคุมยอด "${ongoing.name}"`,
+        desc: ongoing.strategy,
+        highlight: false,
+      });
+    }
+  }
+
+  // Final step: Discipline on essential & savings based on real active-month numbers
+  const activeExps = getMonthExpenses(state, activeMonth, {
+    includeCarryOver: true,
+  });
+  const activeInc = getMonthIncome(state, activeMonth);
+  const essentialActual = activeExps
+    .filter((e) => e.category === 'ค่าใช้จ่ายจำเป็น (40%)')
+    .reduce((s, e) => s + e.amount, 0);
+  const targetEssential = round2(activeInc.newIncomeTotal * (targets.essential / 100));
+  const targetSavings = round2(activeInc.newIncomeTotal * (targets.savings / 100));
+
+  steps.push({
+    step: String(steps.length + 1).padStart(2, '0'),
+    title: `รักษาวินัยงบจำเป็น ≤ ${targets.essential}% และออม ≥ ${targets.savings}%`,
+    desc:
+      activeInc.newIncomeTotal > 0
+        ? `เดือน ${activeMonth} ใช้จำเป็นไป ฿${fmtCompact(essentialActual)} (เป้าไม่เกิน ฿${fmtCompact(targetEssential)}) และตั้งเป้าออมอย่างน้อย ฿${fmtCompact(targetSavings)}/เดือน`
+        : 'ติดตามรายการใช้จ่ายประจำวันให้ตรงตามงบและงดสร้างหนี้ใหม่ต่อเนื่อง',
+    highlight: false,
+  });
+
+  return steps;
+}
+
+export function computeProjectionForecast(
+  state: BudgetState,
+  horizonMode: 'recorded' | '6m' | '12m' = '6m'
+): {
+  rows: ProjectionMonthRow[];
+  totalNewIncome: number;
+  totalDeductions: number;
+  totalRegularExpense: number;
+  totalNetNewMinusRegular: number;
+  endingBalance: number;
+  endingRemainingDebt: number;
+  peakCashflowReliefMonth: { month: string; freedMonthly: number } | null;
+} {
+  const activeMon = state.activeMonth;
+  const activeIdx = Math.max(0, state.months.indexOf(activeMon));
+  const extraBeyondActive = horizonMode === '12m' ? 12 : horizonMode === '6m' ? 6 : 0;
+
+  let targetMonths = [...state.months];
+  if (extraBeyondActive > 0) {
+    const seqFromActive = buildFutureMonthSequence(
+      state.months,
+      activeMon,
+      extraBeyondActive + 2
+    );
+    const needed = seqFromActive.slice(0, extraBeyondActive + 1).map((e) => e.month);
+    needed.forEach((mon) => {
+      if (!targetMonths.includes(mon)) {
+        targetMonths.push(mon);
+      }
+    });
+  }
+
+  const lastExistingMonth = state.months[state.months.length - 1] || activeMon;
+  const lastBaseInc = getBaseMonthIncome(state, lastExistingMonth);
+  const existingSet = new Set(state.months);
+  const cards = resolveCreditCards(state.creditCards);
+  const cardMetrics = computeAllCreditCardMetrics(state);
+
+  // Build map of expenseId -> ending month (or installment reductions)
+  const linkedCardByExpId = new Map<number, ComputedCreditCardMetrics>();
+  cardMetrics.forEach((cm) => {
+    if (cm.linkedExpense) {
+      linkedCardByExpId.set(cm.linkedExpense.id, cm);
+    }
+  });
+  state.expenses.forEach((exp) => {
+    if (!linkedCardByExpId.has(exp.id)) {
+      const mId = findMatchingCreditCardId(cards, exp.name, exp.id);
+      if (mId) {
+        const cm = cardMetrics.find((c) => c.card.id === mId);
+        if (cm) linkedCardByExpId.set(exp.id, cm);
+      }
+    }
+  });
+
+  // Track initial debt balances for remaining-debt projection across months
+  const dynamicDebts = computeDynamicDebtPortfolio(state);
+  const debtStates = dynamicDebts.map((d) => ({
+    id: d.id,
+    name: d.name,
+    balance: d.remainingBalance,
+    monthlyPayment: d.monthlyPayment,
+    hasOpenEnd: Boolean(d.hasOpenEnd),
+  }));
+
+  const rows: ProjectionMonthRow[] = [];
+  let prevEffective = 0;
+  let prevSourceType: 'manual' | 'calculated' | 'none' = 'none';
+  let prevMonth: string | null = null;
+  let cumulativeNetSurplus = 0;
+  let prevRegularTotalForRelief: number | null = null;
+
+  const activeOrd = parseThaiMonthIndex(activeMon);
+  const calOrd = parseThaiMonthIndex(getCurrentThaiMonthLabel());
+  const cutoffOrd =
+    activeOrd !== null && calOrd !== null
+      ? Math.min(activeOrd, calOrd)
+      : activeOrd ?? calOrd;
+
+  targetMonths.forEach((mon, idx) => {
+    const isExisting = existingSet.has(mon);
+    const monOrdinal = parseThaiMonthIndex(mon);
+    const rollover = idx > 0 && prevEffective > 0 ? round2(prevEffective) : 0;
+    const rolloverSourceType = idx > 0 && rollover > 0 ? prevSourceType : 'none';
+    const rolloverSourceMonth = idx > 0 && rollover > 0 ? prevMonth : null;
+
+    // Income
+    let newIncomeTotal = 0;
+    let deductionsTotal = 0;
+    let manualActualRemaining: number | null = null;
+
+    if (isExisting) {
+      const base = getBaseMonthIncome(state, mon);
+      newIncomeTotal = base.newIncomeTotal;
+      deductionsTotal = base.deductionsTotal;
+      manualActualRemaining = base.manualActualRemaining;
+    } else {
+      newIncomeTotal = round2(
+        lastBaseInc.salaryNetTotal
+      );
+      deductionsTotal = lastBaseInc.deductionsTotal;
+    }
+
+    // Expenses by category
+    const categoryTotals: Record<BudgetCategory, number> = {
+      'ค่าใช้จ่ายจำเป็น (40%)': 0,
+      'ภาระผ่อนหนี้ (30%)': 0,
+      'เงินออม + ลงทุน (20%)': 0,
+      'เงินใช้ส่วนตัว (10%)': 0,
+      'สร้างความมั่งคั่ง (30%)': 0,
+      'ความต้องการส่วนตัว (20%)': 0,
+      'บริจาค / การกุศล (10%)': 0,
+    };
+
+    let regularExpenseTotal = 0;
+    let carryOverExpenseTotal = 0;
+    const endingDebtsHere: { name: string; freedMonthly: number }[] = [];
+
+    if (isExisting) {
+      const isElapsedOrActive =
+        monOrdinal !== null && cutoffOrd !== null
+          ? monOrdinal <= cutoffOrd
+          : idx <= activeIdx;
+      const expsWithCarry = getMonthExpenses(state, mon, {
+        includeCarryOver: isElapsedOrActive,
+      });
+      expsWithCarry.forEach((e) => {
+        if (e.isCarryOver) {
+          carryOverExpenseTotal += e.amount;
+        } else {
+          regularExpenseTotal += e.amount;
+          categoryTotals[e.category] = (categoryTotals[e.category] || 0) + e.amount;
+        }
+      });
+    } else {
+      const stepsAfterLast =
+        monOrdinal !== null && parseThaiMonthIndex(lastExistingMonth) !== null
+          ? monOrdinal - (parseThaiMonthIndex(lastExistingMonth) as number)
+          : idx - (state.months.length - 1);
+      const stepsAfterActive =
+        monOrdinal !== null && parseThaiMonthIndex(activeMon) !== null
+          ? monOrdinal - (parseThaiMonthIndex(activeMon) as number)
+          : idx - activeIdx;
+
+      state.expenses.forEach((exp) => {
+        const hasPre = Object.prototype.hasOwnProperty.call(exp.amounts || {}, mon);
+        let amt = 0;
+        if (hasPre) {
+          amt = Number(exp.amounts[mon]) || 0;
+        } else {
+          const endIdx = exp.recurringEndMonth
+            ? parseThaiMonthIndex(exp.recurringEndMonth)
+            : null;
+          const isEnded =
+            endIdx !== null && monOrdinal !== null && monOrdinal > endIdx;
+          if (isEnded) {
+            amt = 0;
+          } else {
+            const baseAmt = Number(exp.amounts?.[lastExistingMonth]) || 0;
+            const linkedCard = linkedCardByExpId.get(exp.id);
+            if (linkedCard) {
+              // Drop off finished card installments dynamically
+              const expiredInstReduction = linkedCard.installments
+                .filter(
+                  (inst) =>
+                    inst.remainingMonths > 0 &&
+                    stepsAfterActive > inst.remainingMonths
+                )
+                .reduce((s, inst) => s + inst.monthlyAmount, 0);
+
+              if (
+                !linkedCard.hasInfiniteOrOpenEnd &&
+                linkedCard.remainingMonths !== null &&
+                stepsAfterActive > linkedCard.remainingMonths
+              ) {
+                amt = 0;
+              } else {
+                amt = Math.max(0, round2(baseAmt - expiredInstReduction));
+              }
+            } else {
+              amt = baseAmt;
+            }
+          }
+
+          // Track exact month an expense ended if > 0 in previous step
+          if (amt === 0 && stepsAfterLast >= 1) {
+            const prevMonInSeq = targetMonths[idx - 1];
+            const prevAmt = Number(exp.amounts?.[prevMonInSeq]) || 0;
+            if (prevAmt > 0 && exp.category === 'ภาระผ่อนหนี้ (30%)') {
+              endingDebtsHere.push({ name: exp.name, freedMonthly: round2(prevAmt) });
+            }
+          }
+        }
+
+        if (amt > 0) {
+          regularExpenseTotal += amt;
+          categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + amt;
+        }
+      });
+    }
+
+    // Check debt payoffs for this month (starting from activeIdx onward)
+    if (idx >= activeIdx) {
+      debtStates.forEach((d) => {
+        if (d.hasOpenEnd || d.balance <= 0) return;
+        const pay = Math.min(d.balance, Math.max(0, d.monthlyPayment));
+        if (pay > 0) {
+          const prevBal = d.balance;
+          d.balance = round2(Math.max(0, d.balance - pay));
+          if (prevBal > 0 && d.balance === 0) {
+            if (!endingDebtsHere.some((item) => item.name === d.name)) {
+              endingDebtsHere.push({
+                name: d.name,
+                freedMonthly: round2(d.monthlyPayment),
+              });
+            }
+          }
+        }
+      });
+    }
+
+    const remainingTotalDebt = round2(
+      debtStates.reduce((s, d) => s + (d.hasOpenEnd ? 0 : d.balance), 0)
+    );
+
+    regularExpenseTotal = round2(regularExpenseTotal);
+    carryOverExpenseTotal = round2(carryOverExpenseTotal);
+    const totalExpense = round2(regularExpenseTotal + carryOverExpenseTotal);
+    const totalAvailableIncome = round2(newIncomeTotal + rollover);
+    const calculatedNet = round2(totalAvailableIncome - totalExpense);
+    const effectiveRemaining =
+      manualActualRemaining !== null ? round2(manualActualRemaining) : calculatedNet;
+
+    cumulativeNetSurplus = round2(
+      cumulativeNetSurplus + (newIncomeTotal - regularExpenseTotal)
+    );
+
+    const freedFromEnding = endingDebtsHere.reduce((s, x) => s + x.freedMonthly, 0);
+    const deltaDrop =
+      prevRegularTotalForRelief !== null && regularExpenseTotal < prevRegularTotalForRelief
+        ? round2(prevRegularTotalForRelief - regularExpenseTotal)
+        : 0;
+    const freedMonthlyCashflow = round2(Math.max(freedFromEnding, deltaDrop));
+
+    rows.push({
+      month: mon,
+      isExisting,
+      isFutureSimulated: !isExisting,
+      categoryTotals,
+      regularExpenseTotal,
+      carryOverExpenseTotal,
+      totalExpense,
+      newIncomeTotal,
+      deductionsTotal,
+      rolloverFromPrevMonth: rollover,
+      rolloverSourceMonth,
+      rolloverSourceType,
+      totalAvailableIncome,
+      calculatedNet,
+      manualActualRemaining,
+      effectiveRemaining,
+      cumulativeNetSurplus,
+      remainingTotalDebt,
+      freedMonthlyCashflow,
+      endingDebtsHere,
+    });
+
+    prevEffective = effectiveRemaining;
+    prevSourceType = manualActualRemaining !== null ? 'manual' : 'calculated';
+    prevMonth = mon;
+    prevRegularTotalForRelief = regularExpenseTotal;
+  });
+
+  const totalNewIncome = round2(rows.reduce((s, r) => s + r.newIncomeTotal, 0));
+  const totalDeductions = round2(rows.reduce((s, r) => s + r.deductionsTotal, 0));
+  const totalRegularExpense = round2(
+    rows.reduce((s, r) => s + r.regularExpenseTotal, 0)
+  );
+  const totalNetNewMinusRegular = round2(totalNewIncome - totalRegularExpense);
+  const lastRow = rows[rows.length - 1];
+  const peakReliefRow = rows
+    .filter((r) => r.freedMonthlyCashflow > 0)
+    .sort((a, b) => b.freedMonthlyCashflow - a.freedMonthlyCashflow)[0];
+
+  return {
+    rows,
+    totalNewIncome,
+    totalDeductions,
+    totalRegularExpense,
+    totalNetNewMinusRegular,
+    endingBalance: lastRow ? lastRow.effectiveRemaining : 0,
+    endingRemainingDebt: lastRow ? lastRow.remainingTotalDebt : 0,
+    peakCashflowReliefMonth: peakReliefRow
+      ? {
+          month: peakReliefRow.month,
+          freedMonthly: peakReliefRow.freedMonthlyCashflow,
+        }
+      : null,
+  };
+}
+
+export function simulateDebtPayoffWhatIf(
+  state: BudgetState,
+  params: {
+    extraMonthlyPayoff: number;
+    expenseReduction: number;
+    strategy: 'snowball' | 'highest-payment';
+    horizonMonths?: number;
+  }
+): DebtSimulationResult {
+  const debts = computeDynamicDebtPortfolio(state).filter(
+    (d) => !d.hasOpenEnd && d.remainingBalance > 0 && d.monthlyPayment > 0
+  );
+  const totalFiniteDebt = round2(debts.reduce((s, d) => s + d.remainingBalance, 0));
+  const totalMonthlyDebtPayment = round2(
+    debts.reduce((s, d) => s + d.monthlyPayment, 0)
+  );
+
+  const extraMonthly = Math.max(0, Number(params.extraMonthlyPayoff) || 0);
+  const expenseCut = Math.max(0, Number(params.expenseReduction) || 0);
+  const simulatedExtraBudget = round2(extraMonthly + expenseCut);
+  const horizon = Math.max(12, params.horizonMonths || 12);
+  const maxSimMonths = 36;
+
+  const futureSeq = buildFutureMonthSequence(
+    state.months,
+    state.activeMonth,
+    maxSimMonths + 2
+  );
+
+  type SimDebt = {
+    id: string;
+    name: string;
+    balance: number;
+    monthlyPayment: number;
+    paidOffMonthIdx: number | null;
+  };
+
+  const sortOrder = (a: SimDebt, b: SimDebt) => {
+    if (params.strategy === 'highest-payment') {
+      return b.monthlyPayment - a.monthlyPayment;
+    }
+    return a.balance - b.balance;
+  };
+
+  const baseDebts: SimDebt[] = debts
+    .map((d) => ({
+      id: d.id,
+      name: d.name,
+      balance: d.remainingBalance,
+      monthlyPayment: d.monthlyPayment,
+      paidOffMonthIdx: null,
+    }))
+    .sort(sortOrder);
+
+  const simDebts: SimDebt[] = debts
+    .map((d) => ({
+      id: d.id,
+      name: d.name,
+      balance: d.remainingBalance,
+      monthlyPayment: d.monthlyPayment,
+      paidOffMonthIdx: null,
+    }))
+    .sort(sortOrder);
+
+  const activeCash = getMonthIncome(state, state.activeMonth);
+  const activeExps = getMonthExpenses(state, state.activeMonth, {
+    includeCarryOver: false,
+  }).reduce((s, e) => s + e.amount, 0);
+  const baseMonthlySurplus = round2(activeCash.newIncomeTotal - activeExps);
+
+  let baselinePayoffMonths: number | null = debts.length === 0 ? 0 : null;
+  let simulatedPayoffMonths: number | null = debts.length === 0 ? 0 : null;
+  let baseCumCash = 0;
+  let simCumCash = 0;
+  let horizonCashGain = 0;
+  const monthlyComparison: DebtSimulationResult['monthlyComparison'] = [];
+
+  for (let mIdx = 0; mIdx < maxSimMonths; mIdx++) {
+    const monLabel = futureSeq[mIdx]?.month || `+${mIdx + 1}ด.`;
+
+    // Baseline month step
+    let basePaidThisMonth = 0;
+    baseDebts.forEach((d) => {
+      if (d.balance <= 0) return;
+      const p = Math.min(d.balance, d.monthlyPayment);
+      d.balance = round2(Math.max(0, d.balance - p));
+      basePaidThisMonth += p;
+      if (d.balance === 0 && d.paidOffMonthIdx === null) {
+        d.paidOffMonthIdx = mIdx;
+      }
+    });
+    const baseRem = round2(baseDebts.reduce((s, d) => s + d.balance, 0));
+    if (baselinePayoffMonths === null && baseRem === 0) {
+      baselinePayoffMonths = mIdx + 1;
+    }
+
+    // What-If Snowball month step: regular required + (extra budget + freed regular payments from closed debts)
+    const closedMonthlyPool = simDebts
+      .filter((d) => d.balance <= 0)
+      .reduce((s, d) => s + d.monthlyPayment, 0);
+    let extraPool = round2(simulatedExtraBudget + closedMonthlyPool);
+    let simPaidThisMonth = 0;
+
+    // Pay minimum on active debts first
+    simDebts.forEach((d) => {
+      if (d.balance <= 0) return;
+      const p = Math.min(d.balance, d.monthlyPayment);
+      d.balance = round2(Math.max(0, d.balance - p));
+      simPaidThisMonth += p;
+      if (d.balance === 0 && d.paidOffMonthIdx === null) {
+        d.paidOffMonthIdx = mIdx;
+      }
+    });
+
+    // Apply extra snowball pool in strategy priority order
+    const targetOrder = [...simDebts].filter((d) => d.balance > 0).sort(sortOrder);
+    for (const d of targetOrder) {
+      if (extraPool <= 0) break;
+      const extraPay = Math.min(d.balance, extraPool);
+      d.balance = round2(Math.max(0, d.balance - extraPay));
+      extraPool = round2(extraPool - extraPay);
+      simPaidThisMonth += extraPay;
+      if (d.balance === 0 && d.paidOffMonthIdx === null) {
+        d.paidOffMonthIdx = mIdx;
+      }
+    }
+
+    const simRem = round2(simDebts.reduce((s, d) => s + d.balance, 0));
+    if (simulatedPayoffMonths === null && simRem === 0) {
+      simulatedPayoffMonths = mIdx + 1;
+    }
+
+    // Track cumulative cash improvement (from reduced expenses & saved debt payments after payoff)
+    const freedBaseDebtCash = Math.max(0, totalMonthlyDebtPayment - basePaidThisMonth);
+    const freedSimDebtCash = Math.max(0, totalMonthlyDebtPayment - simPaidThisMonth);
+    baseCumCash = round2(baseCumCash + baseMonthlySurplus + freedBaseDebtCash);
+    simCumCash = round2(
+      simCumCash + baseMonthlySurplus + expenseCut + freedSimDebtCash
+    );
+
+    if (mIdx < horizon) {
+      monthlyComparison.push({
+        month: monLabel,
+        baselineRemainingDebt: baseRem,
+        simulatedRemainingDebt: simRem,
+        baselineCumulativeCash: baseCumCash,
+        simulatedCumulativeCash: simCumCash,
+      });
+      horizonCashGain = round2(simCumCash - baseCumCash);
+    }
+  }
+
+  const monthsSaved =
+    baselinePayoffMonths !== null && simulatedPayoffMonths !== null
+      ? Math.max(0, baselinePayoffMonths - simulatedPayoffMonths)
+      : simulatedPayoffMonths !== null && baselinePayoffMonths === null
+      ? Math.max(1, maxSimMonths - simulatedPayoffMonths)
+      : 0;
+
+  const baselineDebtFreeMonth =
+    baselinePayoffMonths !== null && baselinePayoffMonths > 0
+      ? futureSeq[baselinePayoffMonths - 1]?.month || null
+      : null;
+  const simulatedDebtFreeMonth =
+    simulatedPayoffMonths !== null && simulatedPayoffMonths > 0
+      ? futureSeq[simulatedPayoffMonths - 1]?.month || null
+      : null;
+
+  // Find first debt whose payoff accelerated under simulation
+  let nextPayoffShift: DebtSimulationResult['nextPayoffShift'] = null;
+  for (const sDebt of simDebts) {
+    const bDebt = baseDebts.find((b) => b.id === sDebt.id);
+    if (
+      bDebt &&
+      sDebt.paidOffMonthIdx !== null &&
+      (bDebt.paidOffMonthIdx === null || sDebt.paidOffMonthIdx < bDebt.paidOffMonthIdx)
+    ) {
+      const earlier =
+        bDebt.paidOffMonthIdx !== null
+          ? bDebt.paidOffMonthIdx - sDebt.paidOffMonthIdx
+          : Math.max(1, maxSimMonths - sDebt.paidOffMonthIdx);
+      nextPayoffShift = {
+        name: sDebt.name,
+        baselineMonth:
+          bDebt.paidOffMonthIdx !== null
+            ? futureSeq[bDebt.paidOffMonthIdx]?.month || null
+            : null,
+        simulatedMonth: futureSeq[sDebt.paidOffMonthIdx]?.month || null,
+        monthsEarlier: earlier,
+      };
+      break;
+    }
+  }
+
+  return {
+    baselinePayoffMonths,
+    simulatedPayoffMonths,
+    monthsSaved,
+    baselineDebtFreeMonth,
+    simulatedDebtFreeMonth,
+    nextPayoffShift,
+    totalFiniteDebt,
+    totalMonthlyDebtPayment,
+    simulatedExtraBudget,
+    horizonCashGain,
+    monthlyComparison,
+  };
+}
+
 
 
 

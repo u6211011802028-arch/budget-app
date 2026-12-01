@@ -32,10 +32,12 @@ import {
   appendBlueCardFuelNote,
   buildFutureMonthSequence,
   computeAllCreditCardMetrics,
+  ensureUpToCurrentCalendarMonth,
   findLinkedCreditCardExpense,
   findMatchingCreditCardId,
   fmt,
   fmtCompact,
+  getCurrentThaiMonthLabel,
   getMonthExpenses,
   getMonthIncome,
   isBlueCardExpenseName,
@@ -84,6 +86,33 @@ import {
 
 const SHEET_PREF_KEY = 'thai_budget_sheet_pref_v1';
 const DIRTY_FLAG_KEY = 'thai_budget_dirty_v1';
+const AUTO_MONTH_OVERRIDE_KEY = 'thai_budget_auto_month_override_v1';
+
+interface AutoMonthNotice {
+  currentMonth: string;
+  previousMonth: string;
+  createdMonths: string[];
+}
+
+function getAutoMonthOverride(): string | null {
+  try {
+    return sessionStorage.getItem(AUTO_MONTH_OVERRIDE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setAutoMonthOverride(calendarMonth: string | null) {
+  try {
+    if (calendarMonth) {
+      sessionStorage.setItem(AUTO_MONTH_OVERRIDE_KEY, calendarMonth);
+    } else {
+      sessionStorage.removeItem(AUTO_MONTH_OVERRIDE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 function hasDirtyLocalEdits(): boolean {
   try {
@@ -142,6 +171,37 @@ function loadBudgetState(): BudgetState {
     // ignore invalid localStorage
   }
   return JSON.parse(JSON.stringify(DEFAULT_BUDGET_STATE));
+}
+
+function initializeBudgetWithAutoMonth(): {
+  initialState: BudgetState;
+  initialNotice: AutoMonthNotice | null;
+} {
+  const base = loadBudgetState();
+  const currentCal = getCurrentThaiMonthLabel();
+  const sessionOverride = getAutoMonthOverride();
+  const synced = ensureUpToCurrentCalendarMonth(base);
+
+  if (sessionOverride === currentCal) {
+    return {
+      initialState:
+        synced.createdMonths.length > 0
+          ? { ...synced.state, activeMonth: base.activeMonth }
+          : base,
+      initialNotice: null,
+    };
+  }
+
+  return {
+    initialState: synced.state,
+    initialNotice: synced.didAutoAdvance
+      ? {
+          currentMonth: synced.currentCalendarMonth,
+          previousMonth: synced.previousActiveMonth,
+          createdMonths: synced.createdMonths,
+        }
+      : null,
+  };
 }
 
 function loadSheetPref(): SavedSheetPref | null {
@@ -212,7 +272,7 @@ function ensureFutureMonthsInState(
           ? 0
           : Number(exp.amounts[lastMon]) || 0;
         exp.amounts[newMon] = nextAmt;
-        exp.paid[newMon] = false;
+        exp.paid[newMon] = hasPre ? Boolean(exp.paid?.[newMon]) : false;
       });
       nextMonths.push(newMon);
       nextIncomes[newMon] = {
@@ -307,7 +367,19 @@ type ConfirmAction =
   | null;
 
 export default function App() {
-  const [state, setState] = useState<BudgetState>(loadBudgetState);
+  const initialBootRef = useRef<{
+    initialState: BudgetState;
+    initialNotice: AutoMonthNotice | null;
+  } | null>(null);
+  if (!initialBootRef.current) {
+    initialBootRef.current = initializeBudgetWithAutoMonth();
+  }
+  const [state, setState] = useState<BudgetState>(
+    () => initialBootRef.current!.initialState
+  );
+  const [autoMonthNotice, setAutoMonthNotice] = useState<AutoMonthNotice | null>(
+    () => initialBootRef.current!.initialNotice
+  );
 
   // Google Auth State (persisted via browserLocalPersistence + localStorage token cache)
   const [user, setUser] = useState<User | null>(() => getCurrentAuthUser());
@@ -715,20 +787,33 @@ export default function App() {
                 settingsRows,
                 { replaceMissingWithDefaults: isNewFile }
               );
+              const currentCal = getCurrentThaiMonthLabel();
+              const calSynced = ensureUpToCurrentCalendarMonth(parsed.state);
+              const respectOverride = getAutoMonthOverride() === currentCal;
+              const finalPulledState = respectOverride
+                ? { ...calSynced.state, activeMonth: parsed.state.activeMonth }
+                : calSynced.state;
+              if (!respectOverride && calSynced.didAutoAdvance) {
+                setAutoMonthNotice({
+                  currentMonth: calSynced.currentCalendarMonth,
+                  previousMonth: calSynced.previousActiveMonth,
+                  createdMonths: calSynced.createdMonths,
+                });
+              }
               nextSnapshot = JSON.stringify({
-                months: parsed.state.months,
-                incomes: parsed.state.incomes,
-                expenses: parsed.state.expenses,
-                targetPercentages: parsed.state.targetPercentages,
-                creditCards: parsed.state.creditCards,
+                months: finalPulledState.months,
+                incomes: finalPulledState.incomes,
+                expenses: finalPulledState.expenses,
+                targetPercentages: finalPulledState.targetPercentages,
+                creditCards: finalPulledState.creditCards,
               });
               lastSyncedSnapshotRef.current = nextSnapshot;
               setDirtyLocalEdits(false);
               setHasPendingSync(false);
-              setState(parsed.state);
+              setState(finalPulledState);
               syncedAtValue = formatSyncTimestamp();
               bannerText = isNewFile
-                ? `เชื่อมต่อไฟล์ใหม่ "${meta.title}" และอัปเดตข้อมูลตาม Google Sheet (${parsed.rowCount} รายการ, ${parsed.state.months.length} เดือน) แล้ว${
+                ? `เชื่อมต่อไฟล์ใหม่ "${meta.title}" และอัปเดตข้อมูลตาม Google Sheet (${parsed.rowCount} รายการ, ${finalPulledState.months.length} เดือน) แล้ว${
                     autoSaveEnabled ? ' · เปิดบันทึกอัตโนมัติเมื่อแก้ไข' : ''
                   }`
                 : `อัปเดตข้อมูลจากไฟล์ "${meta.title}" (${parsed.rowCount} รายการ) แล้ว${
@@ -930,16 +1015,41 @@ export default function App() {
     }
   }, []);
 
+  const checkCalendarMonthAdvance = useCallback(() => {
+    const currentCal = getCurrentThaiMonthLabel();
+    if (getAutoMonthOverride() === currentCal) return;
+    const curState = stateRef.current;
+    if (
+      curState.activeMonth === currentCal &&
+      curState.months.includes(currentCal)
+    ) {
+      return;
+    }
+    const synced = ensureUpToCurrentCalendarMonth(curState);
+    if (synced.didAutoAdvance || synced.createdMonths.length > 0) {
+      setState(synced.state);
+      if (synced.didAutoAdvance) {
+        setAutoMonthNotice({
+          currentMonth: synced.currentCalendarMonth,
+          previousMonth: synced.previousActiveMonth,
+          createdMonths: synced.createdMonths,
+        });
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         syncTokenStatusFromCache();
+        checkCalendarMonthAdvance();
       }
     }, 45 * 1000);
 
     const handleWake = () => {
       if (document.visibilityState === 'visible') {
         syncTokenStatusFromCache();
+        checkCalendarMonthAdvance();
       }
     };
 
@@ -958,7 +1068,7 @@ export default function App() {
       window.removeEventListener('focus', handleWake);
       window.removeEventListener('online', syncTokenStatusFromCache);
     };
-  }, [syncTokenStatusFromCache]);
+  }, [syncTokenStatusFromCache, checkCalendarMonthAdvance]);
 
   // Automatic debounced save to Google Sheets when data changes
   const connectedSpreadsheetId = sheetConn?.spreadsheetId;
@@ -1113,7 +1223,28 @@ export default function App() {
 
   // Budget Mutation Handlers
   const handleMonthChange = (month: string) => {
+    const currentCal = getCurrentThaiMonthLabel();
+    if (month === currentCal) {
+      setAutoMonthOverride(null);
+    } else {
+      setAutoMonthOverride(currentCal);
+    }
+    setAutoMonthNotice(null);
     setState((prev) => ({ ...prev, activeMonth: month }));
+  };
+
+  const handleRevertAutoMonth = () => {
+    if (!autoMonthNotice) return;
+    const currentCal = getCurrentThaiMonthLabel();
+    setAutoMonthOverride(currentCal);
+    const targetPrev = autoMonthNotice.previousMonth;
+    setAutoMonthNotice(null);
+    setState((prev) => ({
+      ...prev,
+      activeMonth: prev.months.includes(targetPrev)
+        ? targetPrev
+        : prev.activeMonth,
+    }));
   };
 
   const handleTabChange = (tab: ActiveTab) => {
@@ -1723,7 +1854,7 @@ export default function App() {
             ? 0
             : Number(exp.amounts[lastMon]) || 0;
           exp.amounts[newMon] = nextAmt;
-          exp.paid[newMon] = false;
+          exp.paid[newMon] = hasPre ? Boolean(exp.paid?.[newMon]) : false;
         });
         nextMonths.push(newMon);
         nextIncomes[newMon] = {
@@ -2296,7 +2427,7 @@ export default function App() {
           },
           paid: {
             ...exp.paid,
-            [newMonth]: false,
+            [newMonth]: hasPreScheduled ? Boolean(exp.paid?.[newMonth]) : false,
           },
         };
       });
@@ -3017,6 +3148,42 @@ export default function App() {
         </div>
       </div>
 
+      {/* Auto-Month Calendar Transition Banner */}
+      {autoMonthNotice && (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/25 text-xs sm:text-sm text-[#004D48]">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#006A63] shrink-0" />
+              <span>
+                ขึ้นเดือนใหม่ตามปฏิทินจริงแล้ว · ระบบเปลี่ยนเป็น{' '}
+                <strong className="font-heading font-bold">
+                  {autoMonthNotice.currentMonth}
+                </strong>{' '}
+                {autoMonthNotice.createdMonths.length > 0
+                  ? `(สร้างเดือน ${autoMonthNotice.createdMonths.join(', ')} ให้อัตโนมัติ)`
+                  : 'ให้อัตโนมัติ'}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={handleRevertAutoMonth}
+                className="px-2.5 py-1 rounded-md bg-white border border-[#006A63]/30 hover:bg-teal-50 text-xs font-heading font-semibold text-[#006A63] transition"
+              >
+                ย้อนกลับไป {autoMonthNotice.previousMonth}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoMonthNotice(null)}
+                className="text-xs font-heading font-semibold hover:underline"
+              >
+                ปิด
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Sync Feedback / Error Strip */}
       {(syncError || syncBannerMsg) && (
         <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4">
@@ -3147,6 +3314,15 @@ export default function App() {
 
       <AddIncomeModal
         isOpen={isIncomeModalOpen}
+        activeMonth={state.activeMonth}
+        rolloverInfo={(() => {
+          const info = getMonthIncome(state, state.activeMonth);
+          return {
+            amount: info.rolloverFromPrevMonth,
+            sourceMonth: info.rolloverSourceMonth,
+            sourceType: info.rolloverSourceType,
+          };
+        })()}
         onClose={() => setIsIncomeModalOpen(false)}
         onSubmit={handleAddIncome}
       />

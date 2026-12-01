@@ -14,6 +14,7 @@ import {
 import {
   BUDGET_CATEGORIES,
   DEFAULT_TARGET_PERCENTAGES,
+  computeMonthlyCashflowChain,
   resolveCreditCards,
   resolveEssentialSubcategory,
   resolveTargetPercentages,
@@ -1335,6 +1336,7 @@ export async function writeBudgetStateToTabs(
   ];
 
   if (includeHelperTabs) {
+    const cashflowChain = computeMonthlyCashflowChain(state);
     const incomeHeaders = [
       'เดือน',
       'เงินเดือนรอบวันที่ 14',
@@ -1345,7 +1347,8 @@ export async function writeBudgetStateToTabs(
       'รับสุทธิรอบวันที่ 29',
       'รายได้เสริม',
       'รายรับพิเศษ',
-      'รายรับสุทธิรวม',
+      'ยอดยกมาจากเดือนก่อน',
+      'รายรับสุทธิรวม (พร้อมใช้)',
       'รายจ่ายรวมเดือนนี้',
       'เงินเหลือใช้จริง (คำนวณรับ-จ่าย)',
       'เงินเหลือใช้จริง (ระบุเอง)',
@@ -1371,16 +1374,24 @@ export async function writeBudgetStateToTabs(
       const effectiveSso = sal29 > 0 ? Math.min(sal29, sso) : 0;
       const net14 = sal14 - effectivePvd;
       const net29 = sal29 - effectiveSso;
-      const netInc = net14 + net29 + side + extraSum;
-      const monthExpTotal = state.expenses.reduce(
-        (sum, exp) => sum + (Number(exp.amounts?.[m]) || 0),
-        0
-      );
+      const chainInfo = cashflowChain[m];
+      const rolloverAmt = chainInfo ? chainInfo.rolloverFromPrevMonth : 0;
+      const netInc = chainInfo
+        ? chainInfo.totalWithRollover
+        : net14 + net29 + side + extraSum;
+      const monthExpTotal = chainInfo
+        ? chainInfo.totalExpense
+        : state.expenses.reduce(
+            (sum, exp) => sum + (Number(exp.amounts?.[m]) || 0),
+            0
+          );
       const monthPaidTotal = state.expenses.reduce(
         (sum, exp) => sum + (exp.paid?.[m] ? Number(exp.amounts?.[m]) || 0 : 0),
         0
       );
-      const actualRemaining = Math.round((netInc - monthExpTotal) * 100) / 100;
+      const actualRemaining = chainInfo
+        ? chainInfo.calculatedNet
+        : Math.round((netInc - monthExpTotal) * 100) / 100;
       const manualRemainingCell =
         typeof inc.manualActualRemaining === 'number' &&
         Number.isFinite(inc.manualActualRemaining)
@@ -1397,6 +1408,7 @@ export async function writeBudgetStateToTabs(
         net29,
         side,
         extraSum,
+        rolloverAmt,
         netInc,
         Math.round(monthExpTotal * 100) / 100,
         actualRemaining,

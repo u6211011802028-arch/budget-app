@@ -8,6 +8,8 @@ interface ActualRemainingPlannerProps {
   calculatedCashInHand: number;
   unpaidTotal: number;
   manualActualRemaining: number | null;
+  rolloverFromPrevMonth?: number;
+  rolloverSourceMonth?: string | null;
   onUpdateManualActualRemaining: (amount: number | null) => void;
 }
 
@@ -17,6 +19,8 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
   calculatedCashInHand,
   unpaidTotal,
   manualActualRemaining,
+  rolloverFromPrevMonth = 0,
+  rolloverSourceMonth = null,
   onUpdateManualActualRemaining,
 }) => {
   const [targetCycle, setTargetCycle] = useState<'auto' | '14' | '29'>('auto');
@@ -176,6 +180,12 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
               </span>
             )}
           </div>
+          {rolloverFromPrevMonth > 0 && rolloverSourceMonth && (
+            <div className="text-[11px] font-heading text-[#006A63] bg-[#E6F3F2]/75 border border-[#006A63]/20 rounded-md px-2.5 py-1">
+              รวมยอดยกมาจาก {rolloverSourceMonth} แล้ว{' '}
+              <span className="font-num font-semibold">+฿{fmt(rolloverFromPrevMonth)}</span>
+            </div>
+          )}
 
           {isManual && unpaidTotal > 0 && (
             <label className="pt-2 border-t border-slate-200/80 flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer">

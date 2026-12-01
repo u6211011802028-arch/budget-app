@@ -182,13 +182,19 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl p-4 border border-slate-200">
           <div className="text-xs font-heading text-slate-500">
-            รายรับสุทธิ · {m}
+            รายรับพร้อมใช้ · {m}
           </div>
           <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-1">
             ฿{fmt(incData.total)}
           </div>
           <div className="text-[11px] font-heading text-slate-500 mt-1">
-            รวมเงินเดือน, OT และรายรับพิเศษหลังหักประจำ
+            {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
+              <span className="text-[#006A63] font-medium">
+                รายรับใหม่ ฿{fmt(incData.newIncomeTotal)} + ยกมาจาก {incData.rolloverSourceMonth} ฿{fmt(incData.rolloverFromPrevMonth)}
+              </span>
+            ) : (
+              'รวมเงินเดือน, OT และรายรับพิเศษหลังหักประจำ'
+            )}
           </div>
         </div>
 
@@ -203,7 +209,16 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             จ่ายแล้ว ฿{fmt(paidTotal)} · รอชำระ ฿{fmt(unpaidTotal)}
             {carryOverTotal > 0 && (
               <span className="block text-amber-700 font-heading font-medium mt-0.5">
-                รวมค้างจ่ายยกมา ฿{fmt(carryOverTotal)} ({carryOverExps.length} รายการ)
+                ค้างจ่ายเดือนต่อเดือน (จาก{' '}
+                {(() => {
+                  const idx = state.months.indexOf(m);
+                  return (
+                    (idx > 0 ? state.months[idx - 1] : null) ||
+                    carryOverExps[0]?.sourceMonth ||
+                    'เดือนก่อน'
+                  );
+                })()}
+                ): ฿{fmt(carryOverTotal)} ({carryOverExps.length} รายการ)
               </span>
             )}
           </div>
@@ -263,6 +278,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         calculatedCashInHand={cashInHandNow}
         unpaidTotal={unpaidTotal}
         manualActualRemaining={incData.manualActualRemaining}
+        rolloverFromPrevMonth={incData.rolloverFromPrevMonth}
+        rolloverSourceMonth={incData.rolloverSourceMonth}
         onUpdateManualActualRemaining={onUpdateManualActualRemaining}
       />
 
@@ -286,6 +303,24 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <span>เพิ่มรายการรายรับ</span>
           </button>
         </div>
+
+        {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth && (
+          <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs">
+            <div className="font-heading text-[#004D48]">
+              <span className="font-semibold">
+                ยอดยกมาจากเดือนก่อน ({incData.rolloverSourceMonth}):
+              </span>{' '}
+              อ้างอิงจาก
+              {incData.rolloverSourceType === 'manual'
+                ? 'ยอดเงินเหลือใช้จริงที่ระบุเอง'
+                : 'ยอดคำนวณรับ−จ่าย'}
+              ของเดือนก่อนหน้า (ยกยอดเฉพาะเดือนที่คงเหลือบวก)
+            </div>
+            <div className="font-num font-bold text-sm text-[#006A63] whitespace-nowrap">
+              +฿{fmt(incData.rolloverFromPrevMonth)}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
@@ -456,16 +491,20 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
           <div className="p-3.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 flex flex-col justify-center">
             <span className="text-xs font-heading text-[#006A63]">
-              {incData.deductionsTotal > 0
+              {incData.rolloverFromPrevMonth > 0
+                ? 'รายรับพร้อมใช้รวมยอดยกมา'
+                : incData.deductionsTotal > 0
                 ? 'รายรับสุทธิหลังหักเดือนนี้'
                 : 'รวมรายรับทั้งหมดเดือนนี้'}
             </span>
             <span className="text-2xl font-num font-bold text-[#006A63] mt-0.5">
               ฿{fmt(incData.total)}
             </span>
-            {(incData.deductionsTotal > 0 || incData.salary29 > 0) && (
+            {(incData.rolloverFromPrevMonth > 0 || incData.deductionsTotal > 0 || incData.salary29 > 0) && (
               <span className="text-[11px] font-num text-[#004D48]/85 mt-0.5">
-                {incData.salary29 > 0
+                {incData.rolloverFromPrevMonth > 0
+                  ? `รับใหม่สุทธิ ฿${fmt(incData.newIncomeTotal)} + ยกมา ฿${fmt(incData.rolloverFromPrevMonth)}`
+                  : incData.salary29 > 0
                   ? `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)} · รอบ 29 สุทธิ ฿${fmt(incData.salaryNet29)}`
                   : incData.socialSecurity > 0
                   ? `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)} · รอเงินรอบ 29 เข้าก่อนหัก ปกส.`

@@ -107,13 +107,91 @@ export interface MonthExpenseView extends ExpenseItem {
 }
 
 export interface DebtPriorityItem {
+  id: string;
   rank: number;
   name: string;
+  sourceType: 'credit-card' | 'expense-debt';
   monthlyPayment: number;
+  remainingBalance: number;
+  remainingMonths: number | null;
+  estimatedEndMonth: string | null;
+  hasOpenEnd?: boolean;
+  utilizationPct?: number;
+  isOverLimit?: boolean;
   type: string;
   urgency: string;
   urgencyLevel: 'critical' | 'high' | 'medium' | 'normal' | 'positive';
   strategy: string;
+}
+
+export interface RecoveryRoadmapStep {
+  step: string;
+  title: string;
+  desc: string;
+  highlight: boolean;
+}
+
+export interface MonthCashflowInfo {
+  month: string;
+  newIncomeTotal: number;
+  rolloverFromPrevMonth: number;
+  rolloverSourceMonth: string | null;
+  rolloverSourceType: 'manual' | 'calculated' | 'none';
+  totalWithRollover: number;
+  regularExpenseTotal: number;
+  carryOverExpenseTotal: number;
+  totalExpense: number;
+  calculatedNet: number;
+  manualActualRemaining: number | null;
+  effectiveRemaining: number;
+}
+
+export interface ProjectionMonthRow {
+  month: string;
+  isExisting: boolean;
+  isFutureSimulated: boolean;
+  categoryTotals: Record<BudgetCategory, number>;
+  regularExpenseTotal: number;
+  carryOverExpenseTotal: number;
+  totalExpense: number;
+  newIncomeTotal: number;
+  deductionsTotal: number;
+  rolloverFromPrevMonth: number;
+  rolloverSourceMonth: string | null;
+  rolloverSourceType: 'manual' | 'calculated' | 'none';
+  totalAvailableIncome: number;
+  calculatedNet: number;
+  manualActualRemaining: number | null;
+  effectiveRemaining: number;
+  cumulativeNetSurplus: number;
+  remainingTotalDebt: number;
+  freedMonthlyCashflow: number;
+  endingDebtsHere: { name: string; freedMonthly: number }[];
+}
+
+export interface DebtSimulationResult {
+  baselinePayoffMonths: number | null;
+  simulatedPayoffMonths: number | null;
+  monthsSaved: number;
+  baselineDebtFreeMonth: string | null;
+  simulatedDebtFreeMonth: string | null;
+  nextPayoffShift: {
+    name: string;
+    baselineMonth: string | null;
+    simulatedMonth: string | null;
+    monthsEarlier: number;
+  } | null;
+  totalFiniteDebt: number;
+  totalMonthlyDebtPayment: number;
+  simulatedExtraBudget: number;
+  horizonCashGain: number;
+  monthlyComparison: {
+    month: string;
+    baselineRemainingDebt: number;
+    simulatedRemainingDebt: number;
+    baselineCumulativeCash: number;
+    simulatedCumulativeCash: number;
+  }[];
 }
 
 export interface SheetTabInfo {
