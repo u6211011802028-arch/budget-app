@@ -16,12 +16,14 @@ import {
   CalendarClock,
   CheckCircle2,
   Flame,
+  Pin,
   Plus,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   TrendingDown,
 } from 'lucide-react';
-import { BudgetState } from '../types/budget';
+import { BudgetState, DebtSimulationItemOverride } from '../types/budget';
 import {
   BUDGET_CATEGORIES,
   computeDynamicDebtPortfolio,
@@ -46,9 +48,12 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
   const [horizonMode, setHorizonMode] = useState<'recorded' | '6m' | '12m'>('6m');
   const [extraMonthlyPayoff, setExtraMonthlyPayoff] = useState<number>(1000);
   const [expenseReduction, setExpenseReduction] = useState<number>(0);
-  const [simStrategy, setSimStrategy] = useState<'snowball' | 'highest-payment'>(
-    'snowball'
-  );
+  const [simStrategy, setSimStrategy] = useState<
+    'snowball' | 'highest-payment' | 'priority-order'
+  >('snowball');
+  const [itemOverrides, setItemOverrides] = useState<
+    Record<string, DebtSimulationItemOverride>
+  >({});
   const [simChartMode, setSimChartMode] = useState<'debt' | 'cash'>('debt');
 
   const forecast = useMemo(
@@ -65,9 +70,122 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
         expenseReduction,
         strategy: simStrategy,
         horizonMonths: 12,
+        itemOverrides,
       }),
-    [state, extraMonthlyPayoff, expenseReduction, simStrategy]
+    [state, extraMonthlyPayoff, expenseReduction, simStrategy, itemOverrides]
   );
+
+  const itemResultMap = useMemo(
+    () => new Map(simulation.itemResults.map((item) => [item.id, item])),
+    [simulation.itemResults]
+  );
+
+  const hasCustomOverrides = useMemo(
+    () =>
+      Object.values(itemOverrides).some(
+        (ov) =>
+          ov.included === false ||
+          (typeof ov.customBalance === 'number' && ov.customBalance >= 0) ||
+          (ov.extraMonthly || 0) > 0 ||
+          Boolean(ov.pinnedFirst)
+      ),
+    [itemOverrides]
+  );
+
+  const toggleItemIncluded = (id: string) => {
+    setItemOverrides((prev) => {
+      const curr = prev[id] || {};
+      const nextIncluded = curr.included === false;
+      return {
+        ...prev,
+        [id]: {
+          ...curr,
+          included: nextIncluded,
+          pinnedFirst: nextIncluded ? curr.pinnedFirst : false,
+        },
+      };
+    });
+  };
+
+  const setItemCustomBalance = (id: string, raw: string) => {
+    setItemOverrides((prev) => {
+      const curr = prev[id] || {};
+      const trimmed = raw.trim();
+      if (trimmed === '') {
+        const next = { ...curr };
+        delete next.customBalance;
+        return { ...prev, [id]: next };
+      }
+      const val = Math.max(0, Number(trimmed) || 0);
+      return {
+        ...prev,
+        [id]: {
+          ...curr,
+          customBalance: val,
+        },
+      };
+    });
+  };
+
+  const setItemExtraMonthly = (id: string, val: number) => {
+    setItemOverrides((prev) => {
+      const curr = prev[id] || {};
+      return {
+        ...prev,
+        [id]: {
+          ...curr,
+          included: true,
+          extraMonthly: Math.max(0, val),
+        },
+      };
+    });
+  };
+
+  const toggleItemPinnedFirst = (id: string) => {
+    setItemOverrides((prev) => {
+      const curr = prev[id] || {};
+      const nextPinned = !curr.pinnedFirst;
+      return {
+        ...prev,
+        [id]: {
+          ...curr,
+          included: nextPinned ? true : curr.included,
+          pinnedFirst: nextPinned,
+        },
+      };
+    });
+  };
+
+  const selectAllItems = () => {
+    setItemOverrides((prev) => {
+      const next: Record<string, DebtSimulationItemOverride> = { ...prev };
+      debts.forEach((d) => {
+        next[d.id] = { ...(next[d.id] || {}), included: true };
+      });
+      return next;
+    });
+  };
+
+  const selectFiniteOnly = () => {
+    setItemOverrides((prev) => {
+      const next: Record<string, DebtSimulationItemOverride> = { ...prev };
+      debts.forEach((d) => {
+        next[d.id] = {
+          ...(next[d.id] || {}),
+          included: !d.hasOpenEnd,
+          pinnedFirst: d.hasOpenEnd ? false : next[d.id]?.pinnedFirst,
+        };
+      });
+      return next;
+    });
+  };
+
+  const resetSimulationOverrides = () => {
+    setItemOverrides({});
+    setExtraMonthlyPayoff(1000);
+    setExpenseReduction(0);
+    setSimStrategy('snowball');
+  };
 
   const hasAnyRollover = forecast.rows.some((r) => r.rolloverFromPrevMonth > 0);
   const hasAnyDeductions = forecast.totalDeductions > 0;
@@ -632,12 +750,17 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
               <span>จำลองสถานการณ์ปลดหนี้เร็วขึ้น (What-If Simulator)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              ทดลองเพิ่มงบโปะหนี้หรือลดรายจ่ายผันแปร แล้วนำค่างวดที่ปิดจบแล้วมาทบจ่ายก้อนถัดไปอัตโนมัติ (Snowball Compounding)
+              จำลองได้ครบทุกรายการในตารางลำดับปลดหนี้ ทั้งปรับยอดหนี้จริง โปะเพิ่มเฉพาะตัว และปักหมุดปิดก่อนแบบ Snowball Compounding
             </p>
           </div>
-          <span className="text-xs font-heading font-medium text-slate-500 whitespace-nowrap">
-            เปรียบเทียบล่วงหน้า 12 เดือน
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-heading">
+            <span className="px-2.5 py-1 rounded-md bg-[#E6F3F2] text-[#006A63] font-semibold whitespace-nowrap">
+              จำลอง {simulation.includedCount}/{simulation.totalPortfolioCount} รายการ
+            </span>
+            <span className="text-slate-500 whitespace-nowrap">
+              กราฟเทียบ 12 เดือน
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -648,7 +771,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                 htmlFor="sim-extra-payoff"
                 className="block text-xs font-heading font-semibold text-slate-700 mb-1.5"
               >
-                งบโปะหนี้เพิ่มต่อเดือน (บาท)
+                งบโปะหนี้เพิ่มรวมต่อเดือน (บาท)
               </label>
               <input
                 id="sim-extra-payoff"
@@ -719,7 +842,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
               <div className="text-xs font-heading font-semibold text-slate-700 mb-1.5">
                 กลยุทธ์ลำดับการโปะหนี้
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setSimStrategy('snowball')}
@@ -730,10 +853,10 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                   }`}
                 >
                   <div className="text-xs font-heading font-bold">
-                    ปิดก้อนเล็กสุดก่อน
+                    ยอดน้อยสุดก่อน
                   </div>
                   <div className="text-[11px] opacity-80 mt-0.5">
-                    Snowball · เห็นผลปิดใบไว
+                    Snowball ปิดไว
                   </div>
                 </button>
                 <button
@@ -746,10 +869,26 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                   }`}
                 >
                   <div className="text-xs font-heading font-bold">
-                    ปิดค่างวดสูงก่อน
+                    ค่างวดสูงก่อน
                   </div>
                   <div className="text-[11px] opacity-80 mt-0.5">
-                    คืนสภาพคล่องรายเดือนแรงสุด
+                    คืนเงินสดไวสุด
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimStrategy('priority-order')}
+                  className={`p-2.5 rounded-lg border text-left transition ${
+                    simStrategy === 'priority-order'
+                      ? 'border-[#006A63] bg-[#E6F3F2] text-[#004D48]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-heading font-bold">
+                    ตามตารางปลดหนี้
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    ยึดอันดับ 1→N
                   </div>
                 </button>
               </div>
@@ -771,24 +910,28 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
               <div className="rounded-lg border border-slate-200 p-3.5 bg-white">
                 <div className="text-[11px] font-heading text-slate-500 flex items-center gap-1">
                   <CalendarClock className="w-3.5 h-3.5 text-[#006A63]" />
-                  <span>ปลดหนี้มีกำหนดครบ</span>
+                  <span>ปลดหนี้ที่เลือกจำลองครบ</span>
                 </div>
-                {simulation.totalFiniteDebt <= 0 ? (
+                {simulation.includedCount === 0 ? (
+                  <div className="mt-1 text-sm font-heading font-semibold text-amber-700">
+                    กรุณาเลือกอย่างน้อย 1 รายการ
+                  </div>
+                ) : simulation.totalFiniteDebt <= 0 ? (
                   <div className="mt-1 text-base font-heading font-bold text-[#0F766E]">
-                    ไม่มีหนี้มีกำหนดคงค้าง
+                    ไม่มีหนี้คงค้างในแผนจำลอง
                   </div>
                 ) : (
                   <>
                     <div className="mt-1 text-base sm:text-lg font-num font-bold text-[#006A63]">
                       {simulation.simulatedPayoffMonths !== null
                         ? `${simulation.simulatedPayoffMonths} เดือน (${simulation.simulatedDebtFreeMonth})`
-                        : 'มากกว่า 36 เดือน'}
+                        : 'มากกว่า 120 เดือน'}
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-500 font-heading">
                       แผนเดิม:{' '}
                       {simulation.baselinePayoffMonths !== null
                         ? `${simulation.baselinePayoffMonths} เดือน`
-                        : '> 36 เดือน'}
+                        : '> 120 เดือน'}
                       {simulation.monthsSaved > 0 && (
                         <span className="ml-1.5 text-[#0F766E] font-semibold">
                           (เร็วขึ้น {simulation.monthsSaved} เดือน)
@@ -822,7 +965,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                         : 'เพิ่มงบโปะเพื่อดูผล'}
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-500">
-                      หนี้มีกำหนดรวม ฿{fmtCompact(simulation.totalFiniteDebt)}
+                      ยอดหนี้จำลองรวม ฿{fmtCompact(simulation.totalFiniteDebt)}
                     </div>
                   </>
                 )}
@@ -949,6 +1092,243 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Full-Width Per-Item Interactive Simulator Controls */}
+        {simulation.itemResults.length > 0 && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+              <div>
+                <h3 className="text-xs sm:text-sm font-heading font-bold text-slate-900">
+                  รายการหนี้ในแผนจำลอง — ครบทุกรายการจากตารางลำดับปลดหนี้ ({simulation.includedCount}/{simulation.totalPortfolioCount} รายการ)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  เลือกหรือตัดรายการ แก้ยอดหนี้คงเหลือจำลอง (เช่น ใส่ยอดปิดบัญชีจริงของหนี้ต่อเนื่อง) โปะเพิ่มรายตัว หรือปักหมุดปิดก่อน (#1)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={selectAllItems}
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-heading font-medium text-slate-700 transition"
+                >
+                  เลือกครบทุกรายการ
+                </button>
+                <button
+                  type="button"
+                  onClick={selectFiniteOnly}
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-heading font-medium text-slate-700 transition"
+                >
+                  เฉพาะที่มีกำหนดปิด
+                </button>
+                <button
+                  type="button"
+                  onClick={resetSimulationOverrides}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-heading font-medium transition ${
+                    hasCustomOverrides
+                      ? 'border-[#006A63]/40 bg-[#E6F3F2] text-[#006A63] hover:bg-[#d5ecea]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>รีเซ็ตค่าจำลอง</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 text-[11px] font-heading border-b border-slate-200">
+                    <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                      ร่วมจำลอง
+                    </th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">
+                      # / รายการหนี้
+                    </th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                      ยอดหนี้จำลอง (บาท)
+                    </th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                      ค่างวด/ด.
+                    </th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                      โปะเพิ่มเฉพาะตัว (บาท/ด.)
+                    </th>
+                    <th className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                      โฟกัสก่อน
+                    </th>
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap">
+                      ผลเดิม → ผลจำลอง
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {simulation.itemResults.map((item) => {
+                    const ov = itemOverrides[item.id];
+                    const hasCustomBal =
+                      typeof ov?.customBalance === 'number' &&
+                      Number.isFinite(ov.customBalance);
+                    const balInputVal = hasCustomBal
+                      ? String(ov?.customBalance ?? '')
+                      : String(item.portfolioBalance);
+
+                    return (
+                      <tr
+                        key={item.id}
+                        className={`transition ${
+                          item.included
+                            ? item.pinnedFirst
+                              ? 'bg-[#E6F3F2]/35'
+                              : 'hover:bg-slate-50/70'
+                            : 'bg-slate-50/80 opacity-60'
+                        }`}
+                      >
+                        <td className="py-2.5 px-2.5 text-center">
+                          <input
+                            type="checkbox"
+                            checked={item.included}
+                            onChange={() => toggleItemIncluded(item.id)}
+                            aria-label={`เลือกจำลอง ${item.name}`}
+                            className="w-4 h-4 rounded border-slate-300 text-[#006A63] focus:ring-[#006A63] cursor-pointer"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-num text-xs font-bold text-slate-400">
+                              #{item.rank}
+                            </span>
+                            <span className="font-heading font-semibold text-slate-900">
+                              {item.name}
+                            </span>
+                            <span
+                              className={`text-[10px] font-heading px-1.5 py-0.5 rounded border ${
+                                item.sourceType === 'credit-card'
+                                  ? 'bg-[#E6F3F2] border-[#006A63]/20 text-[#006A63]'
+                                  : 'bg-slate-100 border-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {item.sourceType === 'credit-card'
+                                ? 'บัตรเครดิต'
+                                : 'ผ่อนหนี้'}
+                            </span>
+                            {item.hasOpenEnd && (
+                              <span className="text-[10px] font-heading px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                                ต่อเนื่อง · แก้ยอดจำลองได้
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <div className="inline-flex flex-col items-end gap-0.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step={500}
+                              value={balInputVal}
+                              onChange={(e) =>
+                                setItemCustomBalance(item.id, e.target.value)
+                              }
+                              aria-label={`ยอดหนี้จำลอง ${item.name}`}
+                              className={`w-28 rounded-md border px-2 py-1 text-right text-xs font-num font-semibold focus:outline-none focus:border-[#006A63] ${
+                                hasCustomBal
+                                  ? 'border-[#006A63] bg-[#E6F3F2]/40 text-[#004D48]'
+                                  : 'border-slate-200 bg-white text-slate-800'
+                              }`}
+                            />
+                            <div className="flex items-center gap-1.5 text-[10px] font-heading">
+                              {hasCustomBal ? (
+                                <>
+                                  <span className="text-[#006A63] font-medium">
+                                    กำหนดเอง
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setItemCustomBalance(item.id, '')
+                                    }
+                                    className="text-slate-500 underline hover:text-slate-800"
+                                  >
+                                    ใช้ยอดตาราง
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-slate-400">จากตาราง</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-800 whitespace-nowrap">
+                          ฿{fmt(item.monthlyPayment)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <input
+                            type="number"
+                            min={0}
+                            step={100}
+                            value={item.extraMonthly}
+                            disabled={!item.included}
+                            onChange={(e) =>
+                              setItemExtraMonthly(
+                                item.id,
+                                Number(e.target.value) || 0
+                              )
+                            }
+                            aria-label={`โปะเพิ่มเฉพาะ ${item.name}`}
+                            className="w-24 rounded-md border border-slate-200 bg-white px-2 py-1 text-right text-xs font-num font-semibold text-[#006A63] focus:outline-none focus:border-[#006A63] disabled:bg-slate-100 disabled:text-slate-400"
+                          />
+                        </td>
+                        <td className="py-2.5 px-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleItemPinnedFirst(item.id)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-heading font-semibold transition whitespace-nowrap ${
+                              item.pinnedFirst
+                                ? 'border-[#006A63] bg-[#006A63] text-white'
+                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Pin className="w-3 h-3" />
+                            <span>{item.pinnedFirst ? 'ปักหมุด #1' : 'ทั่วไป'}</span>
+                          </button>
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {!item.included ? (
+                            <span className="text-[11px] font-heading text-slate-400">
+                              ไม่ได้นำเข้าจำลอง
+                            </span>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <div className="text-xs font-heading font-semibold text-slate-800">
+                                <span className="text-slate-400 font-normal">
+                                  {item.baselinePayoffMonth || '> 120 ด.'}
+                                </span>{' '}
+                                →{' '}
+                                <span className="text-[#006A63]">
+                                  {item.simulatedPayoffMonth
+                                    ? `${item.simulatedPayoffMonth} (${item.simulatedPayoffMonths} ด.)`
+                                    : '> 120 ด.'}
+                                </span>
+                              </div>
+                              {item.monthsSaved > 0 ? (
+                                <span className="inline-block text-[10px] font-heading font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-[#0F766E] border border-emerald-200">
+                                  เร็วขึ้น {item.monthsSaved} เดือน
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-heading text-slate-400">
+                                  ปิดตามแผนปกติ
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Section 3: Live Dynamic Debt Priority Table */}
@@ -960,7 +1340,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
               <span>ลำดับความสำคัญในการปลดหนี้ (ดึงจากบัตรและภาระผ่อนจริง)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              เรียงลำดับอัตโนมัติตามจุดเสี่ยงวงเงิน งวดที่ใกล้หมด และยอดปิดจบไว (Snowball & Avalanche)
+              เรียงลำดับอัตโนมัติตามจุดเสี่ยงวงเงิน งวดที่ใกล้หมด และยอดปิดจบไว พร้อมเชื่อมตรงกับผลจำลอง What-If ทุกรายการ
             </p>
           </div>
           {debts.length > 0 && (
@@ -1001,89 +1381,143 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                   <th className="py-2.5 px-3 text-right">ยอดค้างคงเหลือ</th>
                   <th className="py-2.5 px-3 text-right">ค่างวด/เดือน</th>
                   <th className="py-2.5 px-3">เหลืออีก / คาดการณ์หมด</th>
+                  <th className="py-2.5 px-3">ผลจำลอง What-If</th>
                   <th className="py-2.5 px-3">ระดับความเร่งด่วน</th>
                   <th className="py-2.5 px-3 rounded-tr-lg">กลยุทธ์แนะนำ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {debts.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 text-center font-num font-bold text-slate-700">
-                      {d.rank}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-slate-900">
-                          {d.name}
-                        </span>
-                        <span
-                          className={`text-[10px] font-heading px-1.5 py-0.5 rounded border ${
-                            d.sourceType === 'credit-card'
-                              ? 'bg-[#E6F3F2] border-[#006A63]/20 text-[#006A63]'
-                              : 'bg-slate-100 border-slate-200 text-slate-600'
-                          }`}
-                        >
-                          {d.sourceType === 'credit-card'
-                            ? 'บัตรเครดิต'
-                            : 'ผ่อนหนี้'}
-                        </span>
-                        {d.isOverLimit && (
-                          <span className="text-[10px] font-heading font-semibold px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-700">
-                            เกินวงเงิน
+                {debts.map((d) => {
+                  const simItem = itemResultMap.get(d.id);
+                  return (
+                    <tr
+                      key={d.id}
+                      className={`hover:bg-slate-50 ${
+                        simItem?.pinnedFirst ? 'bg-[#E6F3F2]/30' : ''
+                      }`}
+                    >
+                      <td className="py-2.5 px-3 text-center font-num font-bold text-slate-700">
+                        {d.rank}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-slate-900">
+                            {d.name}
                           </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {d.type}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
-                      <div>฿{fmt(d.remainingBalance)}</div>
-                      {typeof d.utilizationPct === 'number' &&
-                        d.utilizationPct > 0 && (
-                          <div className="text-[10px] text-slate-500 font-heading">
-                            ใช้วงเงิน {d.utilizationPct.toFixed(0)}%
-                          </div>
-                        )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
-                      ฿{fmt(d.monthlyPayment)}
-                    </td>
-                    <td className="py-2.5 px-3 text-xs font-heading text-slate-700 whitespace-nowrap">
-                      {d.hasOpenEnd ? (
-                        <span className="text-slate-500">
-                          ต่อเนื่อง (ไม่กำหนดสิ้นสุด)
-                        </span>
-                      ) : d.remainingMonths !== null && d.remainingMonths > 0 ? (
-                        <span>
-                          อีก{' '}
-                          <strong className="font-num text-slate-900">
-                            {d.remainingMonths}
-                          </strong>{' '}
-                          เดือน
-                          {d.estimatedEndMonth && (
-                            <span className="text-[#006A63] font-semibold">
-                              {' '}
-                              ({d.estimatedEndMonth})
+                          <span
+                            className={`text-[10px] font-heading px-1.5 py-0.5 rounded border ${
+                              d.sourceType === 'credit-card'
+                                ? 'bg-[#E6F3F2] border-[#006A63]/20 text-[#006A63]'
+                                : 'bg-slate-100 border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {d.sourceType === 'credit-card'
+                              ? 'บัตรเครดิต'
+                              : 'ผ่อนหนี้'}
+                          </span>
+                          {d.isOverLimit && (
+                            <span className="text-[10px] font-heading font-semibold px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-700">
+                              เกินวงเงิน
                             </span>
                           )}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td
-                      className={`py-2.5 px-3 text-xs font-heading whitespace-nowrap ${urgencyBadgeClass(
-                        d.urgencyLevel
-                      )}`}
-                    >
-                      {d.urgency}
-                    </td>
-                    <td className="py-2.5 px-3 text-xs text-slate-600">
-                      {d.strategy}
-                    </td>
-                  </tr>
-                ))}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {d.type}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
+                        <div>฿{fmt(d.remainingBalance)}</div>
+                        {typeof d.utilizationPct === 'number' &&
+                          d.utilizationPct > 0 && (
+                            <div className="text-[10px] text-slate-500 font-heading">
+                              ใช้วงเงิน {d.utilizationPct.toFixed(0)}%
+                            </div>
+                          )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-num font-semibold text-slate-900">
+                        ฿{fmt(d.monthlyPayment)}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs font-heading text-slate-700 whitespace-nowrap">
+                        {d.hasOpenEnd ? (
+                          <span className="text-slate-500">
+                            ต่อเนื่อง (ไม่กำหนดสิ้นสุด)
+                          </span>
+                        ) : d.remainingMonths !== null && d.remainingMonths > 0 ? (
+                          <span>
+                            อีก{' '}
+                            <strong className="font-num text-slate-900">
+                              {d.remainingMonths}
+                            </strong>{' '}
+                            เดือน
+                            {d.estimatedEndMonth && (
+                              <span className="text-[#006A63] font-semibold">
+                                {' '}
+                                ({d.estimatedEndMonth})
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs font-heading whitespace-nowrap">
+                        {!simItem ? (
+                          <span className="text-slate-400">—</span>
+                        ) : !simItem.included ? (
+                          <div className="space-y-1">
+                            <div className="text-[11px] text-slate-400">
+                              ไม่ได้เลือกจำลอง
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleItemIncluded(d.id)}
+                              className="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-[10px] font-heading font-semibold text-slate-700"
+                            >
+                              นำเข้าจำลอง
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <div className="text-xs font-semibold text-[#006A63]">
+                              จบ {simItem.simulatedPayoffMonth || '> 120 ด.'}
+                              {simItem.monthsSaved > 0 && (
+                                <span className="ml-1 text-[#0F766E]">
+                                  (-{simItem.monthsSaved} ด.)
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleItemPinnedFirst(d.id)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-heading font-semibold transition ${
+                                simItem.pinnedFirst
+                                  ? 'border-[#006A63] bg-[#006A63] text-white'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              <Pin className="w-2.5 h-2.5" />
+                              <span>
+                                {simItem.pinnedFirst
+                                  ? 'กำลังโฟกัส #1'
+                                  : 'โปะตัวนี้ก่อน'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-xs font-heading whitespace-nowrap ${urgencyBadgeClass(
+                          d.urgencyLevel
+                        )}`}
+                      >
+                        {d.urgency}
+                      </td>
+                      <td className="py-2.5 px-3 text-xs text-slate-600">
+                        {d.strategy}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

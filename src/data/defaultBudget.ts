@@ -5,6 +5,8 @@ import {
   CreditCardId,
   CreditCardInstallment,
   DebtPriorityItem,
+  DebtSimulationItemOverride,
+  DebtSimulationPerItemResult,
   DebtSimulationResult,
   EssentialSubcategory,
   ExpenseItem,
@@ -2832,23 +2834,70 @@ export function simulateDebtPayoffWhatIf(
   params: {
     extraMonthlyPayoff: number;
     expenseReduction: number;
-    strategy: 'snowball' | 'highest-payment';
+    strategy: 'snowball' | 'highest-payment' | 'priority-order';
     horizonMonths?: number;
+    itemOverrides?: Record<string, DebtSimulationItemOverride>;
   }
 ): DebtSimulationResult {
-  const debts = computeDynamicDebtPortfolio(state).filter(
-    (d) => !d.hasOpenEnd && d.remainingBalance > 0 && d.monthlyPayment > 0
+  const allPortfolioDebts = computeDynamicDebtPortfolio(state);
+  const overrides = params.itemOverrides || {};
+
+  const preparedItems = allPortfolioDebts
+    .map((d) => {
+      const ov = overrides[d.id];
+      const included = ov?.included !== false;
+      const portfolioBalance =
+        d.remainingBalance > 0
+          ? round2(d.remainingBalance)
+          : round2(d.monthlyPayment);
+      const effectiveBalance =
+        typeof ov?.customBalance === 'number' &&
+        Number.isFinite(ov.customBalance) &&
+        ov.customBalance >= 0
+          ? round2(ov.customBalance)
+          : portfolioBalance;
+      const monthlyPayment =
+        d.monthlyPayment > 0
+          ? round2(d.monthlyPayment)
+          : round2(effectiveBalance);
+      const extraMonthly = Math.max(0, round2(Number(ov?.extraMonthly) || 0));
+      const pinnedFirst = Boolean(ov?.pinnedFirst);
+      return {
+        debt: d,
+        included,
+        portfolioBalance,
+        effectiveBalance,
+        monthlyPayment,
+        extraMonthly,
+        pinnedFirst,
+      };
+    })
+    .filter((item) => item.portfolioBalance > 0 || item.effectiveBalance > 0 || item.monthlyPayment > 0);
+
+  const activeSimItems = preparedItems.filter(
+    (item) =>
+      item.included && item.effectiveBalance > 0 && item.monthlyPayment > 0
   );
-  const totalFiniteDebt = round2(debts.reduce((s, d) => s + d.remainingBalance, 0));
+
+  const totalAllPortfolioDebt = round2(
+    preparedItems.reduce((s, item) => s + item.effectiveBalance, 0)
+  );
+  const totalFiniteDebt = round2(
+    activeSimItems.reduce((s, item) => s + item.effectiveBalance, 0)
+  );
   const totalMonthlyDebtPayment = round2(
-    debts.reduce((s, d) => s + d.monthlyPayment, 0)
+    activeSimItems.reduce((s, item) => s + item.monthlyPayment, 0)
+  );
+  const totalItemExtras = round2(
+    activeSimItems.reduce((s, item) => s + item.extraMonthly, 0)
   );
 
   const extraMonthly = Math.max(0, Number(params.extraMonthlyPayoff) || 0);
   const expenseCut = Math.max(0, Number(params.expenseReduction) || 0);
-  const simulatedExtraBudget = round2(extraMonthly + expenseCut);
+  const globalExtraBudget = round2(extraMonthly + expenseCut);
+  const simulatedExtraBudget = round2(globalExtraBudget + totalItemExtras);
   const horizon = Math.max(12, params.horizonMonths || 12);
-  const maxSimMonths = 36;
+  const maxSimMonths = 120;
 
   const futureSeq = buildFutureMonthSequence(
     state.months,
@@ -2859,34 +2908,58 @@ export function simulateDebtPayoffWhatIf(
   type SimDebt = {
     id: string;
     name: string;
+    rank: number;
+    initialBalance: number;
     balance: number;
     monthlyPayment: number;
+    extraMonthly: number;
+    pinnedFirst: boolean;
     paidOffMonthIdx: number | null;
   };
 
   const sortOrder = (a: SimDebt, b: SimDebt) => {
-    if (params.strategy === 'highest-payment') {
-      return b.monthlyPayment - a.monthlyPayment;
+    if (a.pinnedFirst !== b.pinnedFirst) {
+      return a.pinnedFirst ? -1 : 1;
     }
-    return a.balance - b.balance;
+    if (params.strategy === 'highest-payment') {
+      if (b.monthlyPayment !== a.monthlyPayment) {
+        return b.monthlyPayment - a.monthlyPayment;
+      }
+      return a.rank - b.rank;
+    }
+    if (params.strategy === 'priority-order') {
+      return a.rank - b.rank;
+    }
+    if (a.initialBalance !== b.initialBalance) {
+      return a.initialBalance - b.initialBalance;
+    }
+    return a.rank - b.rank;
   };
 
-  const baseDebts: SimDebt[] = debts
-    .map((d) => ({
-      id: d.id,
-      name: d.name,
-      balance: d.remainingBalance,
-      monthlyPayment: d.monthlyPayment,
+  const baseDebts: SimDebt[] = activeSimItems
+    .map((item) => ({
+      id: item.debt.id,
+      name: item.debt.name,
+      rank: item.debt.rank,
+      initialBalance: item.effectiveBalance,
+      balance: item.effectiveBalance,
+      monthlyPayment: item.monthlyPayment,
+      extraMonthly: 0,
+      pinnedFirst: item.pinnedFirst,
       paidOffMonthIdx: null,
     }))
     .sort(sortOrder);
 
-  const simDebts: SimDebt[] = debts
-    .map((d) => ({
-      id: d.id,
-      name: d.name,
-      balance: d.remainingBalance,
-      monthlyPayment: d.monthlyPayment,
+  const simDebts: SimDebt[] = activeSimItems
+    .map((item) => ({
+      id: item.debt.id,
+      name: item.debt.name,
+      rank: item.debt.rank,
+      initialBalance: item.effectiveBalance,
+      balance: item.effectiveBalance,
+      monthlyPayment: item.monthlyPayment,
+      extraMonthly: item.extraMonthly,
+      pinnedFirst: item.pinnedFirst,
       paidOffMonthIdx: null,
     }))
     .sort(sortOrder);
@@ -2897,8 +2970,10 @@ export function simulateDebtPayoffWhatIf(
   }).reduce((s, e) => s + e.amount, 0);
   const baseMonthlySurplus = round2(activeCash.newIncomeTotal - activeExps);
 
-  let baselinePayoffMonths: number | null = debts.length === 0 ? 0 : null;
-  let simulatedPayoffMonths: number | null = debts.length === 0 ? 0 : null;
+  let baselinePayoffMonths: number | null =
+    activeSimItems.length === 0 ? 0 : null;
+  let simulatedPayoffMonths: number | null =
+    activeSimItems.length === 0 ? 0 : null;
   let baseCumCash = 0;
   let simCumCash = 0;
   let horizonCashGain = 0;
@@ -2923,14 +2998,19 @@ export function simulateDebtPayoffWhatIf(
       baselinePayoffMonths = mIdx + 1;
     }
 
-    // What-If Snowball month step: regular required + (extra budget + freed regular payments from closed debts)
+    // What-If Snowball month step:
+    // 1) All active debts get their regular monthlyPayment
+    // 2) Active debts with per-item extraMonthly get their targeted boost first (excess overflows into snowball pool)
+    // 3) Global extra budget + freed monthlyPayment + freed item extras from closed debts cascade in priority order
+    const closedBeforeStep = new Set(
+      simDebts.filter((d) => d.balance <= 0).map((d) => d.id)
+    );
     const closedMonthlyPool = simDebts
-      .filter((d) => d.balance <= 0)
-      .reduce((s, d) => s + d.monthlyPayment, 0);
-    let extraPool = round2(simulatedExtraBudget + closedMonthlyPool);
+      .filter((d) => closedBeforeStep.has(d.id))
+      .reduce((s, d) => s + d.monthlyPayment + d.extraMonthly, 0);
+    let extraPool = round2(globalExtraBudget + closedMonthlyPool);
     let simPaidThisMonth = 0;
 
-    // Pay minimum on active debts first
     simDebts.forEach((d) => {
       if (d.balance <= 0) return;
       const p = Math.min(d.balance, d.monthlyPayment);
@@ -2941,8 +3021,30 @@ export function simulateDebtPayoffWhatIf(
       }
     });
 
-    // Apply extra snowball pool in strategy priority order
-    const targetOrder = [...simDebts].filter((d) => d.balance > 0).sort(sortOrder);
+    simDebts.forEach((d) => {
+      if (d.extraMonthly <= 0) return;
+      if (d.balance <= 0) {
+        // Already paid off by minimum in THIS month; roll targeted extra into pool once
+        if (!closedBeforeStep.has(d.id)) {
+          extraPool = round2(extraPool + d.extraMonthly);
+        }
+        return;
+      }
+      const p = Math.min(d.balance, d.extraMonthly);
+      d.balance = round2(Math.max(0, d.balance - p));
+      simPaidThisMonth += p;
+      const unused = round2(d.extraMonthly - p);
+      if (unused > 0) {
+        extraPool = round2(extraPool + unused);
+      }
+      if (d.balance === 0 && d.paidOffMonthIdx === null) {
+        d.paidOffMonthIdx = mIdx;
+      }
+    });
+
+    const targetOrder = [...simDebts]
+      .filter((d) => d.balance > 0)
+      .sort(sortOrder);
     for (const d of targetOrder) {
       if (extraPool <= 0) break;
       const extraPay = Math.min(d.balance, extraPool);
@@ -2959,9 +3061,14 @@ export function simulateDebtPayoffWhatIf(
       simulatedPayoffMonths = mIdx + 1;
     }
 
-    // Track cumulative cash improvement (from reduced expenses & saved debt payments after payoff)
-    const freedBaseDebtCash = Math.max(0, totalMonthlyDebtPayment - basePaidThisMonth);
-    const freedSimDebtCash = Math.max(0, totalMonthlyDebtPayment - simPaidThisMonth);
+    const freedBaseDebtCash = Math.max(
+      0,
+      totalMonthlyDebtPayment - basePaidThisMonth
+    );
+    const freedSimDebtCash = Math.max(
+      0,
+      totalMonthlyDebtPayment - simPaidThisMonth
+    );
     baseCumCash = round2(baseCumCash + baseMonthlySurplus + freedBaseDebtCash);
     simCumCash = round2(
       simCumCash + baseMonthlySurplus + expenseCut + freedSimDebtCash
@@ -2995,30 +3102,57 @@ export function simulateDebtPayoffWhatIf(
       ? futureSeq[simulatedPayoffMonths - 1]?.month || null
       : null;
 
-  // Find first debt whose payoff accelerated under simulation
+  const itemResults: DebtSimulationPerItemResult[] = preparedItems.map((item) => {
+    const bDebt = baseDebts.find((b) => b.id === item.debt.id);
+    const sDebt = simDebts.find((s) => s.id === item.debt.id);
+    const bIdx = bDebt?.paidOffMonthIdx ?? null;
+    const sIdx = sDebt?.paidOffMonthIdx ?? null;
+    const bMonths = bIdx !== null ? bIdx + 1 : null;
+    const sMonths = sIdx !== null ? sIdx + 1 : null;
+    const bLabel = bIdx !== null ? futureSeq[bIdx]?.month || null : null;
+    const sLabel = sIdx !== null ? futureSeq[sIdx]?.month || null : null;
+    const saved =
+      sIdx !== null && bIdx !== null
+        ? Math.max(0, bIdx - sIdx)
+        : sIdx !== null && bIdx === null
+        ? Math.max(1, maxSimMonths - sIdx)
+        : 0;
+    return {
+      id: item.debt.id,
+      name: item.debt.name,
+      rank: item.debt.rank,
+      sourceType: item.debt.sourceType,
+      hasOpenEnd: Boolean(item.debt.hasOpenEnd),
+      included: item.included,
+      portfolioBalance: item.portfolioBalance,
+      effectiveBalance: item.effectiveBalance,
+      monthlyPayment: item.monthlyPayment,
+      extraMonthly: item.extraMonthly,
+      pinnedFirst: item.pinnedFirst,
+      baselinePayoffMonths: bMonths,
+      baselinePayoffMonth: bLabel,
+      simulatedPayoffMonths: sMonths,
+      simulatedPayoffMonth: sLabel,
+      monthsSaved: saved,
+    };
+  });
+
+  // Find earliest-accelerated debt under simulation
   let nextPayoffShift: DebtSimulationResult['nextPayoffShift'] = null;
-  for (const sDebt of simDebts) {
-    const bDebt = baseDebts.find((b) => b.id === sDebt.id);
-    if (
-      bDebt &&
-      sDebt.paidOffMonthIdx !== null &&
-      (bDebt.paidOffMonthIdx === null || sDebt.paidOffMonthIdx < bDebt.paidOffMonthIdx)
-    ) {
-      const earlier =
-        bDebt.paidOffMonthIdx !== null
-          ? bDebt.paidOffMonthIdx - sDebt.paidOffMonthIdx
-          : Math.max(1, maxSimMonths - sDebt.paidOffMonthIdx);
-      nextPayoffShift = {
-        name: sDebt.name,
-        baselineMonth:
-          bDebt.paidOffMonthIdx !== null
-            ? futureSeq[bDebt.paidOffMonthIdx]?.month || null
-            : null,
-        simulatedMonth: futureSeq[sDebt.paidOffMonthIdx]?.month || null,
-        monthsEarlier: earlier,
-      };
-      break;
-    }
+  const acceleratedSorted = itemResults
+    .filter((r) => r.included && r.monthsSaved > 0 && r.simulatedPayoffMonths !== null)
+    .sort(
+      (a, b) =>
+        (a.simulatedPayoffMonths || 999) - (b.simulatedPayoffMonths || 999)
+    );
+  if (acceleratedSorted.length > 0) {
+    const first = acceleratedSorted[0];
+    nextPayoffShift = {
+      name: first.name,
+      baselineMonth: first.baselinePayoffMonth,
+      simulatedMonth: first.simulatedPayoffMonth,
+      monthsEarlier: first.monthsSaved,
+    };
   }
 
   return {
@@ -3029,9 +3163,13 @@ export function simulateDebtPayoffWhatIf(
     simulatedDebtFreeMonth,
     nextPayoffShift,
     totalFiniteDebt,
+    totalAllPortfolioDebt,
+    includedCount: activeSimItems.length,
+    totalPortfolioCount: preparedItems.length,
     totalMonthlyDebtPayment,
     simulatedExtraBudget,
     horizonCashGain,
+    itemResults,
     monthlyComparison,
   };
 }

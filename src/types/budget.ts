@@ -169,6 +169,32 @@ export interface ProjectionMonthRow {
   endingDebtsHere: { name: string; freedMonthly: number }[];
 }
 
+export interface DebtSimulationItemOverride {
+  included?: boolean;
+  customBalance?: number | null;
+  extraMonthly?: number;
+  pinnedFirst?: boolean;
+}
+
+export interface DebtSimulationPerItemResult {
+  id: string;
+  name: string;
+  rank: number;
+  sourceType: 'credit-card' | 'expense-debt';
+  hasOpenEnd: boolean;
+  included: boolean;
+  portfolioBalance: number;
+  effectiveBalance: number;
+  monthlyPayment: number;
+  extraMonthly: number;
+  pinnedFirst: boolean;
+  baselinePayoffMonths: number | null;
+  baselinePayoffMonth: string | null;
+  simulatedPayoffMonths: number | null;
+  simulatedPayoffMonth: string | null;
+  monthsSaved: number;
+}
+
 export interface DebtSimulationResult {
   baselinePayoffMonths: number | null;
   simulatedPayoffMonths: number | null;
@@ -182,9 +208,13 @@ export interface DebtSimulationResult {
     monthsEarlier: number;
   } | null;
   totalFiniteDebt: number;
+  totalAllPortfolioDebt: number;
+  includedCount: number;
+  totalPortfolioCount: number;
   totalMonthlyDebtPayment: number;
   simulatedExtraBudget: number;
   horizonCashGain: number;
+  itemResults: DebtSimulationPerItemResult[];
   monthlyComparison: {
     month: string;
     baselineRemainingDebt: number;
