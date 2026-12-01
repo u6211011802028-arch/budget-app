@@ -432,7 +432,12 @@ function parseCreditCardsTabRows(
         // Keep previous installments if JSON column is malformed
       }
     }
-    let metaExtra: { issuerLabel?: string; accentColor?: string } = {};
+    let metaExtra: {
+      issuerLabel?: string;
+      accentColor?: string;
+      linkedExpenseId?: number | null;
+      linkedExpenseName?: string;
+    } = {};
     const rawMetaJson = String(match[7] || '').trim();
     if (rawMetaJson.startsWith('{')) {
       try {
@@ -441,11 +446,16 @@ function parseCreditCardsTabRows(
         // ignore malformed metadata JSON
       }
     }
+    const hasMetaLink =
+      metaExtra.linkedExpenseId === null ||
+      typeof metaExtra.linkedExpenseId === 'number';
     return {
       ...card,
       name: card.isCustom && nameCell ? nameCell : card.name,
       issuerLabel:
-        card.isCustom && typeof metaExtra.issuerLabel === 'string' && metaExtra.issuerLabel.trim()
+        card.isCustom &&
+        typeof metaExtra.issuerLabel === 'string' &&
+        metaExtra.issuerLabel.trim()
           ? metaExtra.issuerLabel.trim()
           : card.issuerLabel,
       accentColor:
@@ -456,6 +466,11 @@ function parseCreditCardsTabRows(
       balanceMode,
       customBalance,
       installments,
+      ...(hasMetaLink ? { linkedExpenseId: metaExtra.linkedExpenseId } : {}),
+      ...(typeof metaExtra.linkedExpenseName === 'string' &&
+      metaExtra.linkedExpenseName.trim()
+        ? { linkedExpenseName: metaExtra.linkedExpenseName.trim() }
+        : {}),
     };
   });
 
@@ -481,7 +496,13 @@ function parseCreditCardsTabRows(
         // ignore malformed JSON
       }
     }
-    let metaExtra: { issuerLabel?: string; accentColor?: string; isCustom?: boolean } = {};
+    let metaExtra: {
+      issuerLabel?: string;
+      accentColor?: string;
+      isCustom?: boolean;
+      linkedExpenseId?: number | null;
+      linkedExpenseName?: string;
+    } = {};
     const rawMetaJson = String(match[7] || '').trim();
     if (rawMetaJson.startsWith('{')) {
       try {
@@ -490,6 +511,9 @@ function parseCreditCardsTabRows(
         // ignore malformed JSON
       }
     }
+    const hasMetaLink =
+      metaExtra.linkedExpenseId === null ||
+      typeof metaExtra.linkedExpenseId === 'number';
 
     parsed.push({
       id: idCell || `custom_sheet_${idx + 1}`,
@@ -507,6 +531,11 @@ function parseCreditCardsTabRows(
           : '#0F766E',
       installments,
       isCustom: true,
+      ...(hasMetaLink ? { linkedExpenseId: metaExtra.linkedExpenseId } : {}),
+      ...(typeof metaExtra.linkedExpenseName === 'string' &&
+      metaExtra.linkedExpenseName.trim()
+        ? { linkedExpenseName: metaExtra.linkedExpenseName.trim() }
+        : {}),
     });
   });
 
@@ -1433,6 +1462,12 @@ export async function writeBudgetStateToTabs(
             issuerLabel: c.issuerLabel,
             accentColor: c.accentColor,
             isCustom: Boolean(c.isCustom),
+            ...(c.linkedExpenseId !== undefined
+              ? { linkedExpenseId: c.linkedExpenseId }
+              : {}),
+            ...(c.linkedExpenseName
+              ? { linkedExpenseName: c.linkedExpenseName }
+              : {}),
           }),
         ];
       });

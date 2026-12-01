@@ -84,6 +84,8 @@ export interface CreditCardConfig {
   accentColor: string;
   installments?: CreditCardInstallment[];
   isCustom?: boolean;
+  linkedExpenseId?: number | null;
+  linkedExpenseName?: string;
 }
 
 export interface BudgetState {

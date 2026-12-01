@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  ArrowRight,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -17,11 +18,14 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Trash2,
+  Unlink,
   X,
 } from 'lucide-react';
 import {
+  BudgetCategory,
   BudgetState,
   CreditCardBalanceMode,
   CreditCardConfig,
@@ -33,6 +37,7 @@ import {
   CARD_ACCENT_COLORS,
   ComputedCreditCardMetrics,
   ComputedInstallmentView,
+  EXPENSE_CATEGORY_OPTIONS,
   applySharedCardLimit,
   buildFutureMonthSequence,
   computeAllCreditCardMetrics,
@@ -57,12 +62,23 @@ export interface InstallmentScheduleAddition {
   itemName: string;
 }
 
+export interface NewLinkedCardExpenseRequest {
+  cardId: CreditCardId;
+  name: string;
+  note: string;
+  category: BudgetCategory;
+  month: string;
+  amount: number;
+  paid: boolean;
+}
+
 interface CreditCardsViewProps {
   state: BudgetState;
   onUpdateCreditCards: (
     cards: CreditCardConfig[],
     monthlyPaymentUpdates?: CreditCardMonthlyPaymentUpdate[],
-    installmentScheduleAdditions?: InstallmentScheduleAddition[]
+    installmentScheduleAdditions?: InstallmentScheduleAddition[],
+    newLinkedExpenseRequests?: NewLinkedCardExpenseRequest[]
   ) => void;
   onTogglePaid: (expenseId: number) => void;
   onEditLinkedExpense: (item: MonthExpenseView) => void;
@@ -205,6 +221,20 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   >('add_both');
   const [instError, setInstError] = useState('');
 
+  // Link Expense Modal State
+  const [linkModalCardId, setLinkModalCardId] = useState<CreditCardId | null>(null);
+  const [linkModalTab, setLinkModalTab] = useState<'existing' | 'new'>('existing');
+  const [linkSearchQuery, setLinkSearchQuery] = useState('');
+  const [selectedLinkExpenseId, setSelectedLinkExpenseId] = useState<number | null>(null);
+  const [syncCardAmountOnLink, setSyncCardAmountOnLink] = useState(true);
+  const [newLinkExpName, setNewLinkExpName] = useState('');
+  const [newLinkExpCategory, setNewLinkExpCategory] =
+    useState<BudgetCategory>('ภาระผ่อนหนี้ (30%)');
+  const [newLinkExpNote, setNewLinkExpNote] = useState('');
+  const [newLinkExpAmount, setNewLinkExpAmount] = useState('');
+  const [newLinkExpPaid, setNewLinkExpPaid] = useState(false);
+  const [linkModalError, setLinkModalError] = useState('');
+
   const editingMetric = useMemo(
     () => cardMetrics.find((cm) => cm.card.id === editingCardId) || null,
     [cardMetrics, editingCardId]
@@ -213,6 +243,53 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const instModalMetric = useMemo(
     () => cardMetrics.find((cm) => cm.card.id === instModalCardId) || null,
     [cardMetrics, instModalCardId]
+  );
+
+  const linkModalMetric = useMemo(
+    () => cardMetrics.find((cm) => cm.card.id === linkModalCardId) || null,
+    [cardMetrics, linkModalCardId]
+  );
+
+  const expenseLinkedCardMap = useMemo(() => {
+    const map = new Map<number, { cardId: CreditCardId; cardName: string }>();
+    cardMetrics.forEach((cm) => {
+      if (cm.linkedExpense && !map.has(cm.linkedExpense.id)) {
+        map.set(cm.linkedExpense.id, {
+          cardId: cm.card.id,
+          cardName: cm.card.name,
+        });
+      }
+    });
+    return map;
+  }, [cardMetrics]);
+
+  const filteredLinkExpenses = useMemo(() => {
+    const q = linkSearchQuery.trim().toLowerCase();
+    const currentLinkedId = linkModalMetric?.linkedExpense?.id ?? null;
+    const list = state.expenses.filter((exp) => {
+      if (!q) return true;
+      return (
+        exp.name.toLowerCase().includes(q) ||
+        (exp.note || '').toLowerCase().includes(q) ||
+        exp.category.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (a.id === currentLinkedId) return -1;
+      if (b.id === currentLinkedId) return 1;
+      const aDebt = a.category === 'ภาระผ่อนหนี้ (30%)' ? 0 : 1;
+      const bDebt = b.category === 'ภาระผ่อนหนี้ (30%)' ? 0 : 1;
+      if (aDebt !== bDebt) return aDebt - bDebt;
+      return a.name.localeCompare(b.name, 'th');
+    });
+  }, [state.expenses, linkSearchQuery, linkModalMetric]);
+
+  const selectedLinkExpense = useMemo(
+    () =>
+      selectedLinkExpenseId !== null
+        ? state.expenses.find((e) => e.id === selectedLinkExpenseId) || null
+        : null,
+    [state.expenses, selectedLinkExpenseId]
   );
 
   const startMonthOptions = useMemo(() => {
@@ -774,6 +851,103 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     ]);
   };
 
+  const openLinkExpenseModal = (cm: ComputedCreditCardMetrics) => {
+    setLinkModalCardId(cm.card.id);
+    setLinkModalTab(state.expenses.length > 0 ? 'existing' : 'new');
+    setLinkSearchQuery('');
+    setSelectedLinkExpenseId(cm.linkedExpense ? cm.linkedExpense.id : null);
+    setSyncCardAmountOnLink(true);
+    setNewLinkExpName(cm.card.name);
+    setNewLinkExpCategory('ภาระผ่อนหนี้ (30%)');
+    setNewLinkExpNote('');
+    setNewLinkExpAmount(
+      cm.activeMonthPayment > 0 ? String(cm.activeMonthPayment) : ''
+    );
+    setNewLinkExpPaid(cm.isActiveMonthPaid);
+    setLinkModalError('');
+  };
+
+  const handleConfirmLinkExisting = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkModalMetric || selectedLinkExpenseId === null) {
+      setLinkModalError('กรุณาเลือกรายการจ่ายที่ต้องการเชื่อมต่อ');
+      return;
+    }
+    const targetExp = state.expenses.find(
+      (exp) => exp.id === selectedLinkExpenseId
+    );
+    if (!targetExp) {
+      setLinkModalError('ไม่พบรายการจ่ายที่เลือก');
+      return;
+    }
+
+    const nextCards = cards.map((c) =>
+      c.id === linkModalMetric.card.id
+        ? {
+            ...c,
+            linkedExpenseId: targetExp.id,
+            linkedExpenseName: targetExp.name,
+          }
+        : c
+    );
+
+    const existingExpAmt = Number(targetExp.amounts?.[m]) || 0;
+    const monthlyUpdates: CreditCardMonthlyPaymentUpdate[] | undefined =
+      syncCardAmountOnLink &&
+      linkModalMetric.activeMonthPayment > 0 &&
+      existingExpAmt <= 0
+        ? [
+            {
+              cardId: linkModalMetric.card.id,
+              month: m,
+              amount: linkModalMetric.activeMonthPayment,
+              paid: linkModalMetric.isActiveMonthPaid,
+            },
+          ]
+        : undefined;
+
+    onUpdateCreditCards(nextCards, monthlyUpdates);
+    setLinkModalCardId(null);
+  };
+
+  const handleCreateAndLinkExpense = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkModalMetric) return;
+    const cleanName = newLinkExpName.trim();
+    if (!cleanName) {
+      setLinkModalError('กรุณาระบุชื่อรายการจ่ายในหน้ารายรับ-รายจ่าย');
+      return;
+    }
+    const amt = Math.max(0, Number(newLinkExpAmount) || 0);
+    onUpdateCreditCards(cards, undefined, undefined, [
+      {
+        cardId: linkModalMetric.card.id,
+        name: cleanName,
+        note: newLinkExpNote.trim() || '-',
+        category: newLinkExpCategory,
+        month: m,
+        amount: amt,
+        paid: newLinkExpPaid,
+      },
+    ]);
+    setLinkModalCardId(null);
+  };
+
+  const handleUnlinkExpense = () => {
+    if (!linkModalMetric) return;
+    const nextCards = cards.map((c) =>
+      c.id === linkModalMetric.card.id
+        ? {
+            ...c,
+            linkedExpenseId: null,
+            linkedExpenseName: undefined,
+          }
+        : c
+    );
+    onUpdateCreditCards(nextCards);
+    setLinkModalCardId(null);
+  };
+
   // Portfolio Aggregates (counting shared pool 1-3 ONCE)
   const summary = useMemo(() => {
     const sharedMetrics = cardMetrics.filter((c) => c.isSharedLimit);
@@ -1135,11 +1309,19 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     </div>
                   </div>
                   <div className="mt-2.5 pt-2 border-t border-white/15 flex items-center justify-between text-xs text-white/85 gap-2">
-                    <span className="truncate">
-                      {linkedExpense
-                        ? `เชื่อมกับ: ${linkedExpense.name} (${linkedExpense.note || '-'})`
-                        : 'ยังไม่มีรายการจ่ายในเดือนนี้'}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openLinkExpenseModal(cm)}
+                      className="inline-flex items-center gap-1 min-w-0 text-left hover:text-white hover:underline transition"
+                      title="คลิกเพื่อเลือกหรือเชื่อมต่อรายการจ่ายในหน้ารายรับ-รายจ่าย"
+                    >
+                      <Link2 className="w-3.5 h-3.5 shrink-0 opacity-90" />
+                      <span className="truncate">
+                        {linkedExpense
+                          ? `เชื่อมกับ: ${linkedExpense.name} (${linkedExpense.note || '-'})`
+                          : 'ยังไม่ได้เชื่อมรายการจ่าย (กดเพื่อเชื่อม)'}
+                      </span>
+                    </button>
                     {cm.paidToDateAmount > 0 && (
                       <span className="font-num whitespace-nowrap shrink-0 text-white/95">
                         จ่ายแล้วรวม ฿{fmtCompact(cm.paidToDateAmount)}
@@ -1439,10 +1621,19 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                             </>
                           )}
                         </button>
-                      ) : (
+                      ) : linkedExpense ? (
                         <span className="text-xs text-slate-400 font-heading">
                           ยังไม่มียอดจ่ายเดือนนี้
                         </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openLinkExpenseModal(cm)}
+                          className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#006A63] hover:underline"
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                          <span>เชื่อมรายการจ่ายเดือนนี้</span>
+                        </button>
                       )}
                     </div>
 
@@ -1474,44 +1665,54 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               </div>
 
               {/* Card Footer Actions */}
-              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
                 <button
                   type="button"
                   onClick={() => openSingleEdit(cm)}
-                  className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2.5 py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2 py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
                 >
                   <CreditCard className="w-3.5 h-3.5" />
                   <span>
                     {card.isCustom
                       ? 'แก้ไข / ตั้งค่าบัตร'
-                      : 'ตั้งค่าวงเงิน / ยอดบัตร'}
+                      : 'ตั้งค่าบัตร'}
                   </span>
                 </button>
 
-                {linkedExpense && cm.activeMonthPayment > 0 ? (
+                <div className="flex flex-wrap items-center gap-1">
                   <button
                     type="button"
-                    onClick={() =>
-                      onEditLinkedExpense({
-                        ...linkedExpense,
-                        amount: cm.activeMonthPayment,
-                        isPaid: cm.isActiveMonthPaid,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 text-xs font-heading text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-md hover:bg-slate-200/70 transition whitespace-nowrap"
+                    onClick={() => openLinkExpenseModal(cm)}
+                    className={`inline-flex items-center gap-1 text-xs font-heading font-semibold px-2.5 py-1.5 rounded-md transition whitespace-nowrap ${
+                      linkedExpense
+                        ? 'text-slate-700 bg-white border border-slate-200 hover:border-[#006A63] hover:text-[#006A63]'
+                        : 'bg-[#006A63] hover:bg-[#004D48] text-white'
+                    }`}
+                    title="เชื่อมต่อรายการจ่ายที่ต้องจ่ายในหน้ารายรับ-รายจ่าย"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>ตั้งค่างวดผ่อน</span>
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>
+                      {linkedExpense ? 'เปลี่ยนรายการเชื่อม' : 'เชื่อมรายการจ่าย'}
+                    </span>
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onSwitchToTransactions}
-                    className="text-xs font-heading text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-md hover:bg-slate-200/70 transition whitespace-nowrap"
-                  >
-                    ดูรายการจ่าย
-                  </button>
-                )}
+
+                  {linkedExpense && cm.activeMonthPayment > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onEditLinkedExpense({
+                          ...linkedExpense,
+                          amount: cm.activeMonthPayment,
+                          isPaid: cm.isActiveMonthPaid,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-heading text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-md hover:bg-slate-200/70 transition whitespace-nowrap"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>ตั้งค่างวดผ่อน</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </article>
           );
@@ -2708,6 +2909,381 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Connect Card to Transaction Expense Modal */}
+      {linkModalMetric && (
+        <div
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-xl max-w-lg w-full p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-lg font-heading font-bold text-slate-900">
+                  เชื่อมรายการจ่าย · {linkModalMetric.card.name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  เชื่อมต่อบัตรเข้ากับรายการค่าใช้จ่ายที่ต้องจ่ายในหน้ารายรับ-รายจ่าย เพื่อซิงก์ยอดจ่ายและสถานะจ่ายแล้วอัตโนมัติ
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLinkModalCardId(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-md shrink-0"
+                aria-label="ปิด"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Current link info bar */}
+            <div className="mb-4 p-3 rounded-lg border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-heading text-slate-500">
+                  สถานะการเชื่อมต่อปัจจุบัน
+                </div>
+                {linkModalMetric.linkedExpense ? (
+                  <div className="text-xs font-heading font-semibold text-slate-900 truncate mt-0.5">
+                    เชื่อมอยู่กับ: {linkModalMetric.linkedExpense.name}
+                    {linkModalMetric.linkedExpense.note &&
+                    linkModalMetric.linkedExpense.note !== '-'
+                      ? ` (${linkModalMetric.linkedExpense.note})`
+                      : ''}{' '}
+                    ·{' '}
+                    <span className="font-num text-[#006A63]">
+                      ฿{fmt(Number(linkModalMetric.linkedExpense.amounts?.[m]) || 0)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="text-xs font-heading text-amber-700 font-medium mt-0.5">
+                    ยังไม่ได้เชื่อมกับรายการจ่ายใดในหน้ารายรับ-รายจ่าย
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinkModalCardId(null);
+                    onSwitchToTransactions();
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap"
+                >
+                  <span>ไปหน้ารายรับ-รายจ่าย</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                {linkModalMetric.linkedExpense && (
+                  <button
+                    type="button"
+                    onClick={handleUnlinkExpense}
+                    className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 hover:underline whitespace-nowrap"
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                    <span>ยกเลิกเชื่อม</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkModalTab('existing');
+                  setLinkModalError('');
+                }}
+                className={`px-3 py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                  linkModalTab === 'existing'
+                    ? 'bg-white text-[#006A63] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                เลือกรายการที่มีอยู่ ({state.expenses.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkModalTab('new');
+                  setLinkModalError('');
+                }}
+                className={`px-3 py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                  linkModalTab === 'new'
+                    ? 'bg-white text-[#006A63] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                + สร้างรายการจ่ายใหม่
+              </button>
+            </div>
+
+            {linkModalTab === 'existing' ? (
+              <form onSubmit={handleConfirmLinkExisting} className="space-y-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={linkSearchQuery}
+                    onChange={(e) => setLinkSearchQuery(e.target.value)}
+                    placeholder="ค้นหารายการในหน้ารายรับ-รายจ่าย..."
+                    className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                  />
+                </div>
+
+                {filteredLinkExpenses.length === 0 ? (
+                  <div className="py-8 px-4 text-center border border-dashed border-slate-200 rounded-lg space-y-2">
+                    <div className="text-xs font-heading text-slate-500">
+                      ไม่พบรายการจ่ายที่ตรงกับคำค้นหา
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkModalTab('new');
+                        setNewLinkExpName(
+                          linkSearchQuery.trim() || linkModalMetric.card.name
+                        );
+                        setLinkModalError('');
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>สร้างรายการจ่ายใหม่ชื่อนี้เลย</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                    {filteredLinkExpenses.map((exp) => {
+                      const monthAmt = Number(exp.amounts?.[m]) || 0;
+                      const isExpPaid = Boolean(exp.paid?.[m]);
+                      const isSelected = selectedLinkExpenseId === exp.id;
+                      const linkedCardInfo = expenseLinkedCardMap.get(exp.id);
+                      const isLinkedToOther =
+                        linkedCardInfo &&
+                        linkedCardInfo.cardId !== linkModalMetric.card.id;
+                      return (
+                        <button
+                          key={exp.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedLinkExpenseId(exp.id);
+                            setLinkModalError('');
+                          }}
+                          className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition ${
+                            isSelected
+                              ? 'bg-[#E6F3F2] ring-1 ring-inset ring-[#006A63]/30'
+                              : 'bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-heading font-semibold text-slate-900 truncate">
+                                {exp.name}
+                              </span>
+                              {linkModalMetric.linkedExpense?.id === exp.id && (
+                                <span className="text-[10px] font-heading font-semibold text-[#006A63]">
+                                  · เชื่อมอยู่
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-heading truncate mt-0.5">
+                              {exp.category}
+                              {exp.note && exp.note !== '-' ? ` · ${exp.note}` : ''}
+                              {isLinkedToOther
+                                ? ` · เชื่อมกับ ${linkedCardInfo.cardName} อยู่`
+                                : ''}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-xs font-num font-bold text-slate-900">
+                              {monthAmt > 0 ? `฿${fmt(monthAmt)}` : '฿0'}
+                            </div>
+                            <div
+                              className={`text-[10px] font-heading ${
+                                monthAmt <= 0
+                                  ? 'text-slate-400'
+                                  : isExpPaid
+                                  ? 'text-[#0F766E]'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {monthAmt <= 0
+                                ? `เดือน ${m}`
+                                : isExpPaid
+                                ? 'จ่ายแล้ว'
+                                : 'รอจ่าย'}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {selectedLinkExpense &&
+                  linkModalMetric.activeMonthPayment > 0 &&
+                  (Number(selectedLinkExpense.amounts?.[m]) || 0) <= 0 && (
+                    <label className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-heading text-amber-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={syncCardAmountOnLink}
+                        onChange={(e) => setSyncCardAmountOnLink(e.target.checked)}
+                        className="mt-0.5 accent-[#006A63]"
+                      />
+                      <span>
+                        นำยอดจ่ายเดือน {m} ของบัตร (฿
+                        {fmt(linkModalMetric.activeMonthPayment)}) ไปใส่ในรายการนี้ด้วย
+                      </span>
+                    </label>
+                  )}
+
+                {linkModalError && (
+                  <div className="text-xs font-heading text-rose-600">
+                    {linkModalError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setLinkModalCardId(null)}
+                    className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={selectedLinkExpenseId === null}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white disabled:opacity-50"
+                  >
+                    <Link2 className="w-4 h-4" />
+                    <span>เชื่อมต่อรายการที่เลือก</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleCreateAndLinkExpense} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="link-new-exp-name"
+                    className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                  >
+                    ชื่อรายการจ่ายในหน้ารายรับ-รายจ่าย{' '}
+                    <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="link-new-exp-name"
+                    type="text"
+                    value={newLinkExpName}
+                    onChange={(e) => {
+                      setNewLinkExpName(e.target.value);
+                      setLinkModalError('');
+                    }}
+                    placeholder="เช่น SPayLater, บัตร SCB Up2Me"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                    autoFocus
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="link-new-exp-cat"
+                      className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                    >
+                      หมวดหมู่
+                    </label>
+                    <select
+                      id="link-new-exp-cat"
+                      value={newLinkExpCategory}
+                      onChange={(e) =>
+                        setNewLinkExpCategory(e.target.value as BudgetCategory)
+                      }
+                      className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                    >
+                      {EXPENSE_CATEGORY_OPTIONS.map((opt) => (
+                        <option key={opt.name} value={opt.name}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="link-new-exp-note"
+                      className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                    >
+                      หมายเหตุ / รายละเอียด (ไม่บังคับ)
+                    </label>
+                    <input
+                      id="link-new-exp-note"
+                      type="text"
+                      value={newLinkExpNote}
+                      onChange={(e) => setNewLinkExpNote(e.target.value)}
+                      placeholder="เช่น ตัดบัญชีวันที่ 5"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="link-new-exp-amt"
+                    className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                  >
+                    ยอดที่ต้องจ่ายเดือน {m} (บาท)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      id="link-new-exp-amt"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={newLinkExpAmount}
+                      onChange={(e) => setNewLinkExpAmount(e.target.value)}
+                      placeholder="0"
+                      className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                    />
+                    <label className="inline-flex items-center gap-1.5 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={newLinkExpPaid}
+                        onChange={(e) => setNewLinkExpPaid(e.target.checked)}
+                        className="w-4 h-4 accent-[#006A63] rounded"
+                      />
+                      <span>จ่ายแล้ว</span>
+                    </label>
+                  </div>
+                </div>
+
+                {linkModalError && (
+                  <div className="text-xs font-heading text-rose-600">
+                    {linkModalError}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setLinkModalCardId(null)}
+                    className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>สร้างและเชื่อมต่อรายการจ่าย</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

@@ -562,6 +562,10 @@ export function resolveCreditCards(
     const found = list.find(
       (c) => c && (c.id === def.id || c.name === def.name)
     );
+    const hasExplicitLink =
+      found &&
+      (found.linkedExpenseId === null ||
+        typeof found.linkedExpenseId === 'number');
     return {
       ...def,
       creditLimit: Math.max(0, Number(found?.creditLimit) || 0),
@@ -573,6 +577,11 @@ export function resolveCreditCards(
           ? found.accentColor
           : def.accentColor,
       installments: sanitizeInstallments(found?.installments),
+      ...(hasExplicitLink ? { linkedExpenseId: found?.linkedExpenseId } : {}),
+      ...(typeof found?.linkedExpenseName === 'string' &&
+      found.linkedExpenseName.trim()
+        ? { linkedExpenseName: found.linkedExpenseName.trim() }
+        : {}),
     };
   });
 
@@ -592,6 +601,8 @@ export function resolveCreditCards(
     }
     const id = rawId || `custom_card_${idx + 1}`;
     seenIds.add(id);
+    const hasExplicitLink =
+      raw.linkedExpenseId === null || typeof raw.linkedExpenseId === 'number';
     customCards.push({
       id,
       name: rawName,
@@ -609,6 +620,11 @@ export function resolveCreditCards(
               .color,
       installments: sanitizeInstallments(raw.installments),
       isCustom: true,
+      ...(hasExplicitLink ? { linkedExpenseId: raw.linkedExpenseId } : {}),
+      ...(typeof raw.linkedExpenseName === 'string' &&
+      raw.linkedExpenseName.trim()
+        ? { linkedExpenseName: raw.linkedExpenseName.trim() }
+        : {}),
     });
   });
 
@@ -1165,15 +1181,37 @@ export function buildFutureMonthSequence(
 }
 
 export function findLinkedCreditCardExpense(
-  card: Pick<CreditCardConfig, 'id' | 'name'>,
+  card: Pick<
+    CreditCardConfig,
+    'id' | 'name' | 'linkedExpenseId' | 'linkedExpenseName'
+  >,
   expenses: ExpenseItem[]
 ): ExpenseItem | null {
+  if (card.linkedExpenseId === null) {
+    return null;
+  }
+  const normalize = (s: string) =>
+    String(s || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, '');
+
+  if (typeof card.linkedExpenseId === 'number') {
+    const byId = expenses.find((e) => e.id === card.linkedExpenseId);
+    if (byId) return byId;
+  }
+
+  if (card.linkedExpenseName) {
+    const linkedNorm = normalize(card.linkedExpenseName);
+    if (linkedNorm) {
+      const byLinkedName = expenses.find(
+        (e) => normalize(e.name) === linkedNorm
+      );
+      if (byLinkedName) return byLinkedName;
+    }
+  }
+
   if (card.id === 'bluecard' || isBlueCardExpenseName(card.name)) {
     const bc = expenses.find((e) => isBlueCardExpenseName(e.name));
     if (bc) return bc;
   }
-  const normalize = (s: string) =>
-    String(s || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, '');
   const targetNorm = normalize(card.name);
   return (
     expenses.find((e) => normalize(e.name) === targetNorm) ||
@@ -1184,18 +1222,37 @@ export function findLinkedCreditCardExpense(
 
 export function findMatchingCreditCardId(
   cards: CreditCardConfig[],
-  expenseName: string
+  expenseName: string,
+  expenseId?: number
 ): CreditCardId | null {
-  if (isBlueCardExpenseName(expenseName)) {
-    return 'bluecard';
+  if (typeof expenseId === 'number') {
+    const byId = cards.find((c) => c.linkedExpenseId === expenseId);
+    if (byId) return byId.id;
   }
   const normalize = (s: string) =>
     String(s || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, '');
   const expNorm = normalize(expenseName);
   if (!expNorm) return null;
-  const exact = cards.find((c) => normalize(c.name) === expNorm);
+
+  const byLinkedName = cards.find(
+    (c) =>
+      c.linkedExpenseId !== null &&
+      c.linkedExpenseName &&
+      normalize(c.linkedExpenseName) === expNorm
+  );
+  if (byLinkedName) return byLinkedName.id;
+
+  if (isBlueCardExpenseName(expenseName)) {
+    const bc = cards.find((c) => c.id === 'bluecard');
+    if (!bc || bc.linkedExpenseId !== null) return 'bluecard';
+  }
+  const exact = cards.find(
+    (c) => c.linkedExpenseId !== null && normalize(c.name) === expNorm
+  );
   if (exact) return exact.id;
-  const partial = cards.find((c) => expNorm.includes(normalize(c.name)));
+  const partial = cards.find(
+    (c) => c.linkedExpenseId !== null && expNorm.includes(normalize(c.name))
+  );
   return partial ? partial.id : null;
 }
 
@@ -1515,5 +1572,445 @@ export function computeCreditCardMetrics(
     computeSingleCardBaseMetrics(card, state)
   );
 }
+
+const EXPENSE_NAME_HISTORY_KEY = 'thai_budget_expense_name_history_v1';
+
+export interface ExpenseNameSuggestion {
+  name: string;
+  category: BudgetCategory;
+  subCategory?: EssentialSubcategory;
+  note: string;
+  latestAmount: number;
+  ids: number[];
+  usageCount: number;
+  fromExisting: boolean;
+}
+
+interface StoredExpenseNameHistoryEntry {
+  name: string;
+  category: BudgetCategory;
+  subCategory?: EssentialSubcategory;
+  note?: string;
+  amount?: number;
+  updatedAt: number;
+}
+
+function normalizeExpenseText(s: string): string {
+  return String(s || '')
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function compactExpenseText(s: string): string {
+  return normalizeExpenseText(s).replace(/[\s\-_/().,·:]+/g, '');
+}
+
+function stripThaiToneMarks(s: string): string {
+  return s.replace(/[\u0E47-\u0E4E]/g, '');
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  const la = a.length;
+  const lb = b.length;
+  if (la === 0) return lb;
+  if (lb === 0) return la;
+  const dp: number[] = Array.from({ length: lb + 1 }, (_, j) => j);
+  for (let i = 1; i <= la; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= lb; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[lb];
+}
+
+function levenshteinSimilarity(a: string, b: string): number {
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen === 0) return 1;
+  return 1 - levenshteinDistance(a, b) / maxLen;
+}
+
+function bigramDiceSimilarity(a: string, b: string): number {
+  if (a.length < 2 || b.length < 2) {
+    return a === b ? 1 : 0;
+  }
+  const mapA = new Map<string, number>();
+  for (let i = 0; i < a.length - 1; i++) {
+    const bg = a.slice(i, i + 2);
+    mapA.set(bg, (mapA.get(bg) || 0) + 1);
+  }
+  let hits = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const bg = b.slice(i, i + 2);
+    const cnt = mapA.get(bg) || 0;
+    if (cnt > 0) {
+      hits++;
+      mapA.set(bg, cnt - 1);
+    }
+  }
+  return (2 * hits) / (a.length - 1 + (b.length - 1));
+}
+
+export function evaluateExpenseNameSimilarity(aRaw: string, bRaw: string): {
+  score: number;
+  isExactTrimmed: boolean;
+  isStrongDuplicate: boolean;
+  isPrefixOrContains: boolean;
+} {
+  const trimA = String(aRaw || '').normalize('NFC').trim();
+  const trimB = String(bRaw || '').normalize('NFC').trim();
+  if (!trimA || !trimB) {
+    return {
+      score: 0,
+      isExactTrimmed: false,
+      isStrongDuplicate: false,
+      isPrefixOrContains: false,
+    };
+  }
+  if (trimA === trimB) {
+    return {
+      score: 1,
+      isExactTrimmed: true,
+      isStrongDuplicate: true,
+      isPrefixOrContains: true,
+    };
+  }
+
+  const normA = normalizeExpenseText(trimA);
+  const normB = normalizeExpenseText(trimB);
+  if (normA === normB) {
+    return {
+      score: 0.98,
+      isExactTrimmed: false,
+      isStrongDuplicate: true,
+      isPrefixOrContains: true,
+    };
+  }
+
+  const compA = compactExpenseText(trimA);
+  const compB = compactExpenseText(trimB);
+  if (compA && compA === compB) {
+    return {
+      score: 0.96,
+      isExactTrimmed: false,
+      isStrongDuplicate: true,
+      isPrefixOrContains: true,
+    };
+  }
+
+  const toneA = stripThaiToneMarks(compA);
+  const toneB = stripThaiToneMarks(compB);
+  if (toneA && toneA === toneB) {
+    return {
+      score: 0.94,
+      isExactTrimmed: false,
+      isStrongDuplicate: true,
+      isPrefixOrContains: true,
+    };
+  }
+
+  const isPrefix =
+    compA.startsWith(compB) ||
+    compB.startsWith(compA) ||
+    toneA.startsWith(toneB) ||
+    toneB.startsWith(toneA);
+  const isContains =
+    compA.includes(compB) ||
+    compB.includes(compA) ||
+    toneA.includes(toneB) ||
+    toneB.includes(toneA);
+
+  const levSim = Math.max(
+    levenshteinSimilarity(compA, compB),
+    levenshteinSimilarity(toneA, toneB)
+  );
+  const diceSim = Math.max(
+    bigramDiceSimilarity(compA, compB),
+    bigramDiceSimilarity(toneA, toneB)
+  );
+
+  const numsA = compA.match(/\d+/g) || [];
+  const numsB = compB.match(/\d+/g) || [];
+  const hasDifferingNumbers =
+    (numsA.length > 0 || numsB.length > 0) &&
+    numsA.join('|') !== numsB.join('|');
+
+  const minLen = Math.min(toneA.length, toneB.length);
+  const isStrongDuplicate =
+    !hasDifferingNumbers &&
+    (levSim >= 0.74 ||
+      (minLen >= 4 && diceSim >= 0.78 && levSim >= 0.65));
+
+  let score = Math.max(levSim * 0.55 + diceSim * 0.45, levSim);
+  if (isPrefix && minLen >= 2) {
+    score = Math.max(score, 0.86);
+  } else if (isContains && minLen >= 2) {
+    score = Math.max(score, 0.78);
+  }
+
+  return {
+    score: Math.min(0.99, Math.round(score * 1000) / 1000),
+    isExactTrimmed: false,
+    isStrongDuplicate,
+    isPrefixOrContains: isPrefix || isContains,
+  };
+}
+
+export function getStoredExpenseNameHistory(): StoredExpenseNameHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(EXPENSE_NAME_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) =>
+        item &&
+        typeof item.name === 'string' &&
+        item.name.trim().length > 0 &&
+        typeof item.category === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function recordExpenseNameHistory(entry: {
+  name: string;
+  category: BudgetCategory;
+  subCategory?: EssentialSubcategory;
+  note?: string;
+  amount?: number;
+}) {
+  const cleanName = String(entry.name || '').normalize('NFC').trim();
+  if (!cleanName) return;
+  try {
+    const prev = getStoredExpenseNameHistory();
+    const normTarget = normalizeExpenseText(cleanName);
+    const filtered = prev.filter(
+      (item) => normalizeExpenseText(item.name) !== normTarget
+    );
+    const next: StoredExpenseNameHistoryEntry[] = [
+      {
+        name: cleanName,
+        category: entry.category,
+        subCategory: entry.subCategory,
+        note: entry.note && entry.note !== '-' ? entry.note : undefined,
+        amount:
+          typeof entry.amount === 'number' && Number.isFinite(entry.amount)
+            ? entry.amount
+            : undefined,
+        updatedAt: Date.now(),
+      },
+      ...filtered,
+    ].slice(0, 60);
+    localStorage.setItem(EXPENSE_NAME_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function buildExpenseNameCatalog(
+  expenses: ExpenseItem[],
+  activeMonth?: string
+): ExpenseNameSuggestion[] {
+  const map = new Map<string, ExpenseNameSuggestion>();
+
+  expenses.forEach((exp) => {
+    const cleanName = String(exp.name || '').normalize('NFC').trim();
+    if (!cleanName) return;
+    const key = normalizeExpenseText(cleanName);
+    const nonZeroVals = Object.values(exp.amounts || {})
+      .map((v) => Number(v) || 0)
+      .filter((v) => v > 0);
+    const activeAmt = activeMonth ? Number(exp.amounts?.[activeMonth]) || 0 : 0;
+    const latestAmount =
+      activeAmt > 0
+        ? activeAmt
+        : nonZeroVals.length > 0
+        ? nonZeroVals[nonZeroVals.length - 1]
+        : 0;
+    const count = Math.max(1, nonZeroVals.length);
+
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        name: cleanName,
+        category: exp.category,
+        subCategory: exp.subCategory,
+        note: exp.note && exp.note !== '-' ? exp.note : '',
+        latestAmount,
+        ids: [exp.id],
+        usageCount: count,
+        fromExisting: true,
+      });
+    } else {
+      existing.ids.push(exp.id);
+      existing.usageCount += count;
+      if (activeAmt > 0 || existing.latestAmount <= 0) {
+        existing.latestAmount = latestAmount;
+      }
+      if (!existing.note && exp.note && exp.note !== '-') {
+        existing.note = exp.note;
+      }
+    }
+  });
+
+  const history = getStoredExpenseNameHistory();
+  history.forEach((h) => {
+    const cleanName = String(h.name || '').normalize('NFC').trim();
+    if (!cleanName) return;
+    const key = normalizeExpenseText(cleanName);
+    if (!map.has(key)) {
+      map.set(key, {
+        name: cleanName,
+        category: h.category,
+        subCategory: h.subCategory,
+        note: h.note || '',
+        latestAmount: Number(h.amount) || 0,
+        ids: [],
+        usageCount: 1,
+        fromExisting: false,
+      });
+    }
+  });
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.fromExisting !== b.fromExisting) return a.fromExisting ? -1 : 1;
+    if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount;
+    return a.name.localeCompare(b.name, 'th');
+  });
+}
+
+export function getAutocompleteExpenseSuggestions(
+  query: string,
+  catalog: ExpenseNameSuggestion[],
+  excludeIds: number[] = [],
+  limit = 7
+): ExpenseNameSuggestion[] {
+  const q = String(query || '').normalize('NFC').trim();
+  const excludedSet = new Set(excludeIds);
+  const filteredCatalog = catalog.filter(
+    (item) =>
+      item.ids.length === 0 || item.ids.some((id) => !excludedSet.has(id))
+  );
+
+  if (!q) {
+    return filteredCatalog.slice(0, limit);
+  }
+
+  const normQ = normalizeExpenseText(q);
+  const toneQ = stripThaiToneMarks(compactExpenseText(q));
+
+  return filteredCatalog
+    .map((item) => {
+      const sim = evaluateExpenseNameSimilarity(q, item.name);
+      const normCand = normalizeExpenseText(item.name);
+      const toneCand = stripThaiToneMarks(compactExpenseText(item.name));
+      const startsWith =
+        normCand.startsWith(normQ) || (toneQ.length > 0 && toneCand.startsWith(toneQ));
+      const includes =
+        normCand.includes(normQ) || (toneQ.length > 0 && toneCand.includes(toneQ));
+      const rankScore = sim.isExactTrimmed
+        ? 2.0
+        : startsWith
+        ? 1.5 + sim.score * 0.2
+        : includes
+        ? 1.2 + sim.score * 0.2
+        : sim.score;
+      return { item, sim, startsWith, includes, rankScore };
+    })
+    .filter(
+      ({ sim, startsWith, includes }) =>
+        startsWith || includes || sim.score >= 0.45
+    )
+    .sort((a, b) => {
+      if (b.rankScore !== a.rankScore) return b.rankScore - a.rankScore;
+      return b.item.usageCount - a.item.usageCount;
+    })
+    .slice(0, limit)
+    .map((entry) => entry.item);
+}
+
+export function findSimilarExistingExpenses(
+  query: string,
+  catalog: ExpenseNameSuggestion[],
+  excludeIds: number[] = [],
+  limit = 2
+): (ExpenseNameSuggestion & { similarityScore: number })[] {
+  const q = String(query || '').normalize('NFC').trim();
+  if (q.length < 2) return [];
+  const excludedSet = new Set(excludeIds);
+
+  return catalog
+    .filter(
+      (item) =>
+        item.fromExisting &&
+        item.ids.some((id) => !excludedSet.has(id)) &&
+        item.name.trim() !== q
+    )
+    .map((item) => ({
+      item,
+      sim: evaluateExpenseNameSimilarity(q, item.name),
+    }))
+    .filter(({ sim }) => !sim.isExactTrimmed && sim.isStrongDuplicate)
+    .sort((a, b) => b.sim.score - a.sim.score)
+    .slice(0, limit)
+    .map(({ item, sim }) => ({
+      ...item,
+      similarityScore: sim.score,
+    }));
+}
+
+export interface SimilarExpensePair {
+  primary: ExpenseItem;
+  secondary: ExpenseItem;
+  score: number;
+}
+
+export function findSimilarExpensePairs(
+  expenses: ExpenseItem[],
+  limit = 4
+): SimilarExpensePair[] {
+  const pairs: SimilarExpensePair[] = [];
+  const seenKeys = new Set<string>();
+
+  for (let i = 0; i < expenses.length; i++) {
+    for (let j = i + 1; j < expenses.length; j++) {
+      const a = expenses[i];
+      const b = expenses[j];
+      const nameA = String(a.name || '').normalize('NFC').trim();
+      const nameB = String(b.name || '').normalize('NFC').trim();
+      if (!nameA || !nameB || nameA === nameB) continue;
+
+      const sim = evaluateExpenseNameSimilarity(nameA, nameB);
+      if (!sim.isStrongDuplicate || sim.score < 0.76) continue;
+
+      const pairKey = [normalizeExpenseText(nameA), normalizeExpenseText(nameB)]
+        .sort()
+        .join('||');
+      if (seenKeys.has(pairKey)) continue;
+      seenKeys.add(pairKey);
+
+      const countA = Object.values(a.amounts || {}).filter(
+        (v) => (Number(v) || 0) > 0
+      ).length;
+      const countB = Object.values(b.amounts || {}).filter(
+        (v) => (Number(v) || 0) > 0
+      ).length;
+      const primary = countA >= countB ? a : b;
+      const secondary = countA >= countB ? b : a;
+      pairs.push({ primary, secondary, score: sim.score });
+    }
+  }
+
+  return pairs.sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
 
 

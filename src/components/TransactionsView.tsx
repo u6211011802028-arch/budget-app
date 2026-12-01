@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { BudgetState, ExtraIncomeItem, MonthExpenseView } from '../types/budget';
 import {
   ESSENTIAL_SUBCATEGORIES,
   EXPENSE_CATEGORY_OPTIONS,
+  findSimilarExpensePairs,
   fmt,
   getMonthExpenses,
   getMonthIncome,
@@ -92,6 +93,7 @@ interface TransactionsViewProps {
     sourceMonth?: string
   ) => void;
   onEditExpense: (item: MonthExpenseView) => void;
+  onRenameExpenses: (expenseIds: number[], newName: string) => void;
   onRequestDeleteExpense: (
     expenseId: number,
     name: string,
@@ -112,6 +114,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   onTogglePaid,
   onQuickUpdateExpenseAmount,
   onEditExpense,
+  onRenameExpenses,
   onRequestDeleteExpense,
   onTransferFuelToBlueCard,
   onOpenIncomeModal,
@@ -121,6 +124,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNPAID' | 'PAID'>('ALL');
   const [applyDeductionsMonthly, setApplyDeductionsMonthly] = useState(true);
+  const [dismissedPairs, setDismissedPairs] = useState<string[]>([]);
+
+  const visibleSimilarPairs = useMemo(() => {
+    return findSimilarExpensePairs(state.expenses, 3).filter((pair) => {
+      const key = `${pair.primary.id}::${pair.secondary.id}`;
+      return !dismissedPairs.includes(key);
+    });
+  }, [state.expenses, dismissedPairs]);
 
   const m = state.activeMonth;
   const incData = useMemo(() => getMonthIncome(state, m), [state, m]);
@@ -588,6 +599,74 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Similar Expense Name Suggestion Strip */}
+        {visibleSimilarPairs.length > 0 && (
+          <div className="mb-4 p-3 rounded-lg bg-amber-50/80 border border-amber-200 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-amber-900">
+              <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span>พบรายการที่มีชื่อคล้ายกัน (แนะนำให้ใช้ชื่อเดียวกันเพื่อรวมประวัติง่ายขึ้น)</span>
+            </div>
+            <div className="space-y-1.5">
+              {visibleSimilarPairs.map((pair) => {
+                const key = `${pair.primary.id}::${pair.secondary.id}`;
+                const secondaryView = exps.find((e) => e.id === pair.secondary.id);
+                return (
+                  <div
+                    key={key}
+                    className="bg-white border border-amber-200/80 rounded-md px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
+                  >
+                    <div className="font-heading text-slate-700">
+                      <strong className="text-slate-900">{pair.primary.name}</strong>{' '}
+                      คล้ายกับ{' '}
+                      <strong className="text-slate-900">{pair.secondary.name}</strong>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRenameExpenses([pair.secondary.id], pair.primary.name)
+                        }
+                        className="px-2.5 py-1 rounded bg-[#006A63] hover:bg-[#004D48] text-white font-heading font-semibold transition whitespace-nowrap"
+                      >
+                        ใช้ชื่อ &quot;{pair.primary.name}&quot; ทั้งคู่
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRenameExpenses([pair.primary.id], pair.secondary.name)
+                        }
+                        className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-heading font-medium transition whitespace-nowrap"
+                      >
+                        ใช้ชื่อ &quot;{pair.secondary.name}&quot;
+                      </button>
+                      {secondaryView && (
+                        <button
+                          type="button"
+                          onClick={() => onEditExpense(secondaryView)}
+                          className="px-2 py-1 rounded text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap"
+                        >
+                          แก้ไขเอง
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDismissedPairs((prev) => [...prev, key])
+                        }
+                        className="p-1 text-slate-400 hover:text-slate-600"
+                        aria-label="ซ่อนคำแนะนำนี้"
+                        title="ซ่อนคำแนะนำนี้"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Concise Filtered Status Line */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-3 px-1">

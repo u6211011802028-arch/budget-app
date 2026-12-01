@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 import { BudgetCategory, EssentialSubcategory, ExpenseItem } from '../types/budget';
 import {
   ESSENTIAL_SUBCATEGORIES,
   EXPENSE_CATEGORY_OPTIONS,
+  ExpenseNameSuggestion,
+  buildExpenseNameCatalog,
   buildFutureMonthSequence,
   detectEssentialSubcategory,
+  findSimilarExistingExpenses,
   fmt,
+  getAutocompleteExpenseSuggestions,
   isFuelExpenseInput,
+  recordExpenseNameHistory,
   resolveBlueCardTargetMonth,
   resolveEssentialSubcategory,
 } from '../data/defaultBudget';
@@ -18,6 +23,7 @@ interface AddExpenseModalProps {
   activeMonth: string;
   expenses: ExpenseItem[];
   onClose: () => void;
+  onRenameExistingExpense?: (expenseIds: number[], newName: string) => void;
   onSubmit: (data: {
     name: string;
     amount: number;
@@ -39,6 +45,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   activeMonth,
   expenses,
   onClose,
+  onRenameExistingExpense,
   onSubmit,
 }) => {
   const [name, setName] = useState('');
@@ -55,6 +62,31 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [recurringEndMonth, setRecurringEndMonth] = useState('');
   const [paid, setPaid] = useState(false);
   const [chargeToBlueCard, setChargeToBlueCard] = useState(true);
+  const [isNameDropdownOpen, setIsNameDropdownOpen] = useState(false);
+  const [renamedNotice, setRenamedNotice] = useState('');
+
+  const nameCatalog = useMemo(
+    () => buildExpenseNameCatalog(expenses, activeMonth),
+    [expenses, activeMonth]
+  );
+
+  const autocompleteSuggestions = useMemo(
+    () => getAutocompleteExpenseSuggestions(name, nameCatalog, [], 7),
+    [name, nameCatalog]
+  );
+
+  const similarMatches = useMemo(
+    () => findSimilarExistingExpenses(name, nameCatalog, [], 2),
+    [name, nameCatalog]
+  );
+
+  const shouldShowNameDropdown =
+    isNameDropdownOpen &&
+    autocompleteSuggestions.length > 0 &&
+    !(
+      autocompleteSuggestions.length === 1 &&
+      autocompleteSuggestions[0].name.trim() === name.trim()
+    );
 
   const parsedDuration = Math.max(0, parseInt(durationMonths, 10) || 0);
 
@@ -107,6 +139,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       setRecurringEndMonth('');
       setPaid(false);
       setChargeToBlueCard(true);
+      setIsNameDropdownOpen(false);
+      setRenamedNotice('');
     }
   }, [isOpen, activeMonth]);
 
@@ -188,6 +222,15 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         ? recurringEndMonth
         : '';
 
+    recordExpenseNameHistory({
+      name: name.trim(),
+      category,
+      subCategory:
+        category === 'ค่าใช้จ่ายจำเป็น (40%)' ? subCategory : undefined,
+      note: note.trim(),
+      amount: effectiveMonthlyAmount,
+    });
+
     onSubmit({
       name: name.trim(),
       amount: effectiveMonthlyAmount,
@@ -207,6 +250,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
   const handleNameChange = (nextName: string) => {
     setName(nextName);
+    setRenamedNotice('');
     const detected = detectEssentialSubcategory(nextName);
     if (!subCategoryManual) {
       setSubCategory(detected);
@@ -217,6 +261,21 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     ) {
       setCategory('ค่าใช้จ่ายจำเป็น (40%)');
     }
+  };
+
+  const handleSelectSuggestion = (item: ExpenseNameSuggestion) => {
+    setName(item.name);
+    setRenamedNotice('');
+    if (!categoryManual) {
+      setCategory(item.category);
+    }
+    if (!subCategoryManual) {
+      setSubCategory(item.subCategory || detectEssentialSubcategory(item.name));
+    }
+    if (!note.trim() && item.note) {
+      setNote(item.note);
+    }
+    setIsNameDropdownOpen(false);
   };
 
   return (
@@ -241,18 +300,132 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
-              ชื่อรายการค่าใช้จ่าย *
-            </label>
+          <div className="relative">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="add-expense-name"
+                className="block text-xs font-heading font-medium text-slate-600"
+              >
+                ชื่อรายการค่าใช้จ่าย *
+              </label>
+              {nameCatalog.length > 0 && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIsNameDropdownOpen((open) => !open);
+                  }}
+                  className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                >
+                  {shouldShowNameDropdown
+                    ? 'ซ่อนรายการแนะนำ'
+                    : `เลือกจากที่เคยพิมพ์ (${nameCatalog.length})`}
+                </button>
+              )}
+            </div>
             <input
+              id="add-expense-name"
               type="text"
               required
+              autoComplete="off"
               value={name}
-              onChange={(e) => handleNameChange(e.target.value)}
-              placeholder="เช่น ค่าอาหารกลางวัน, กาแฟ, ขนม, ค่าน้ำมัน, ค่าเน็ต"
+              onFocus={() => setIsNameDropdownOpen(true)}
+              onBlur={() => setIsNameDropdownOpen(false)}
+              onChange={(e) => {
+                handleNameChange(e.target.value);
+                setIsNameDropdownOpen(true);
+              }}
+              placeholder="พิมพ์หรือเลือกชื่อรายการ เช่น ค่าอาหารกลางวัน, ค่าน้ำมัน, ค่าเน็ต"
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
             />
+
+            {shouldShowNameDropdown && (
+              <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-30 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-heading font-semibold text-slate-500">
+                  {name.trim()
+                    ? 'แนะนำจากรายการที่เคยพิมพ์ (กดเพื่อใช้)'
+                    : 'รายการค่าใช้จ่ายที่เคยบันทึก (กดเพื่อกรอกอัตโนมัติ)'}
+                </div>
+                {autocompleteSuggestions.map((item) => (
+                  <button
+                    key={item.name}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelectSuggestion(item);
+                    }}
+                    className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-[#E6F3F2] transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-heading font-medium text-slate-900 truncate">
+                        {item.name}
+                      </div>
+                      <div className="text-[11px] font-heading text-slate-500 truncate">
+                        {item.category}
+                        {item.note ? ` · ${item.note}` : ''}
+                      </div>
+                    </div>
+                    {item.latestAmount > 0 && (
+                      <span className="text-xs font-num font-semibold text-[#006A63] shrink-0">
+                        ฿{fmt(item.latestAmount)}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {similarMatches.length > 0 && (
+              <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-amber-900">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span>พบชื่อรายการที่คล้ายกัน (แนะนำให้ใช้ชื่อเดียวกันหรือแก้ชื่อเดิม)</span>
+                </div>
+                {similarMatches.map((sim) => (
+                  <div
+                    key={sim.name}
+                    className="bg-white/90 border border-amber-200/80 rounded-md p-2 flex flex-col gap-1.5"
+                  >
+                    <div className="text-xs font-heading text-slate-700">
+                      เคยบันทึกชื่อ:{' '}
+                      <strong className="text-slate-900">{sim.name}</strong>
+                      <span className="text-slate-500"> · {sim.category}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSuggestion(sim)}
+                        className="px-2.5 py-1 rounded bg-[#006A63] hover:bg-[#004D48] text-white text-[11px] font-heading font-semibold transition"
+                      >
+                        ใช้ชื่อเดียวกัน (&quot;{sim.name}&quot;)
+                      </button>
+                      {onRenameExistingExpense && sim.ids.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextClean = name.trim();
+                            if (!nextClean) return;
+                            onRenameExistingExpense(sim.ids, nextClean);
+                            setRenamedNotice(
+                              `เปลี่ยนชื่อรายการเดิม "${sim.name}" เป็น "${nextClean}" แล้ว`
+                            );
+                          }}
+                          className="px-2.5 py-1 rounded border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-900 text-[11px] font-heading font-semibold transition"
+                        >
+                          แก้ชื่อเดิมเป็น &quot;{name.trim()}&quot;
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {renamedNotice && (
+              <div className="mt-1.5 text-[11px] font-heading font-medium text-[#006A63]">
+                ✓ {renamedNotice}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -864,6 +1037,7 @@ interface EditExpenseModalProps {
     isCarryOver?: boolean;
   } | null;
   onClose: () => void;
+  onRenameExistingExpense?: (expenseIds: number[], newName: string) => void;
   onSubmit: (data: {
     id: number;
     name: string;
@@ -888,6 +1062,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   expenses,
   expense,
   onClose,
+  onRenameExistingExpense,
   onSubmit,
 }) => {
   const [name, setName] = useState('');
@@ -903,6 +1078,43 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
   const [durationMonths, setDurationMonths] = useState('');
   const [recurringEndMonth, setRecurringEndMonth] = useState('');
   const [transferToBlueCard, setTransferToBlueCard] = useState(true);
+  const [isNameDropdownOpen, setIsNameDropdownOpen] = useState(false);
+  const [renamedNotice, setRenamedNotice] = useState('');
+
+  const editNameCatalog = useMemo(
+    () => buildExpenseNameCatalog(expenses, activeMonth),
+    [expenses, activeMonth]
+  );
+
+  const editAutocompleteSuggestions = useMemo(
+    () =>
+      getAutocompleteExpenseSuggestions(
+        name,
+        editNameCatalog,
+        expense ? [expense.id] : [],
+        6
+      ),
+    [name, editNameCatalog, expense]
+  );
+
+  const editSimilarMatches = useMemo(
+    () =>
+      findSimilarExistingExpenses(
+        name,
+        editNameCatalog,
+        expense ? [expense.id] : [],
+        2
+      ),
+    [name, editNameCatalog, expense]
+  );
+
+  const shouldShowEditDropdown =
+    isNameDropdownOpen &&
+    editAutocompleteSuggestions.length > 0 &&
+    !(
+      editAutocompleteSuggestions.length === 1 &&
+      editAutocompleteSuggestions[0].name.trim() === name.trim()
+    );
 
   const parsedDuration = Math.max(0, parseInt(durationMonths, 10) || 0);
 
@@ -965,6 +1177,8 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
       setRecurringMode('split');
       setRecurringStartMonth(activeMonth);
       setTransferToBlueCard(true);
+      setIsNameDropdownOpen(false);
+      setRenamedNotice('');
       const endM = expense.recurringEndMonth || '';
       setRecurringEndMonth(endM);
       if (endM) {
@@ -1056,6 +1270,15 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
         ? recurringEndMonth
         : '';
 
+    recordExpenseNameHistory({
+      name: name.trim(),
+      category,
+      subCategory:
+        category === 'ค่าใช้จ่ายจำเป็น (40%)' ? subCategory : undefined,
+      note: note.trim(),
+      amount: effectiveMonthlyAmount,
+    });
+
     onSubmit({
       id: expense.id,
       name: name.trim(),
@@ -1074,6 +1297,15 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
       targetMonth: expense.sourceMonth || activeMonth,
     });
     onClose();
+  };
+
+  const handleSelectEditSuggestion = (item: ExpenseNameSuggestion) => {
+    setName(item.name);
+    setRenamedNotice('');
+    if (!subCategoryManual) {
+      setSubCategory(item.subCategory || detectEssentialSubcategory(item.name));
+    }
+    setIsNameDropdownOpen(false);
   };
 
   return (
@@ -1104,23 +1336,132 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
-              ชื่อรายการค่าใช้จ่าย *
-            </label>
+          <div className="relative">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label
+                htmlFor="edit-expense-name"
+                className="block text-xs font-heading font-medium text-slate-600"
+              >
+                ชื่อรายการค่าใช้จ่าย *
+              </label>
+              {editNameCatalog.length > 0 && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIsNameDropdownOpen((open) => !open);
+                  }}
+                  className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                >
+                  {shouldShowEditDropdown
+                    ? 'ซ่อนรายการแนะนำ'
+                    : 'เลือกจากที่เคยพิมพ์'}
+                </button>
+              )}
+            </div>
             <input
+              id="edit-expense-name"
               type="text"
               required
+              autoComplete="off"
               value={name}
+              onFocus={() => setIsNameDropdownOpen(true)}
+              onBlur={() => setIsNameDropdownOpen(false)}
               onChange={(e) => {
                 const nextName = e.target.value;
                 setName(nextName);
+                setRenamedNotice('');
+                setIsNameDropdownOpen(true);
                 if (!subCategoryManual) {
                   setSubCategory(detectEssentialSubcategory(nextName));
                 }
               }}
               className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
             />
+
+            {shouldShowEditDropdown && (
+              <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg z-30 max-h-52 overflow-y-auto divide-y divide-slate-100">
+                <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-heading font-semibold text-slate-500">
+                  แนะนำจากรายการที่เคยพิมพ์ (กดเพื่อใช้ชื่อเดียวกัน)
+                </div>
+                {editAutocompleteSuggestions.map((item) => (
+                  <button
+                    key={item.name}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelectEditSuggestion(item);
+                    }}
+                    className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-[#E6F3F2] transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-heading font-medium text-slate-900 truncate">
+                        {item.name}
+                      </div>
+                      <div className="text-[11px] font-heading text-slate-500 truncate">
+                        {item.category}
+                      </div>
+                    </div>
+                    {item.latestAmount > 0 && (
+                      <span className="text-xs font-num font-semibold text-[#006A63] shrink-0">
+                        ฿{fmt(item.latestAmount)}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {editSimilarMatches.length > 0 && (
+              <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-heading font-semibold text-amber-900">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <span>พบชื่อรายการอื่นที่คล้ายกัน (แนะนำให้ใช้ชื่อเดียวกัน)</span>
+                </div>
+                {editSimilarMatches.map((sim) => (
+                  <div
+                    key={sim.name}
+                    className="bg-white/90 border border-amber-200/80 rounded-md p-2 flex flex-col gap-1.5"
+                  >
+                    <div className="text-xs font-heading text-slate-700">
+                      รายการอื่นที่มีอยู่:{' '}
+                      <strong className="text-slate-900">{sim.name}</strong>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectEditSuggestion(sim)}
+                        className="px-2.5 py-1 rounded bg-[#006A63] hover:bg-[#004D48] text-white text-[11px] font-heading font-semibold transition"
+                      >
+                        เปลี่ยนรายการนี้เป็น &quot;{sim.name}&quot;
+                      </button>
+                      {onRenameExistingExpense && sim.ids.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextClean = name.trim();
+                            if (!nextClean) return;
+                            onRenameExistingExpense(sim.ids, nextClean);
+                            setRenamedNotice(
+                              `เปลี่ยนชื่อ "${sim.name}" เป็น "${nextClean}" แล้ว`
+                            );
+                          }}
+                          className="px-2.5 py-1 rounded border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-900 text-[11px] font-heading font-semibold transition"
+                        >
+                          แก้ &quot;{sim.name}&quot; เป็นชื่อนี้ด้วย
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {renamedNotice && (
+              <div className="mt-1.5 text-[11px] font-heading font-medium text-[#006A63]">
+                ✓ {renamedNotice}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">

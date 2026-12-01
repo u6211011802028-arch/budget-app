@@ -72,7 +72,7 @@ import { GoogleSheetsModal } from './components/GoogleSheetsModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
-import { CreditCardsView } from './components/CreditCardsView';
+import { CreditCardsView, NewLinkedCardExpenseRequest } from './components/CreditCardsView';
 import { ProjectionView } from './components/ProjectionView';
 import {
   AddExpenseModal,
@@ -1149,17 +1149,21 @@ export default function App() {
       remainingMonths: number;
       monthlyAmount: number;
       itemName: string;
-    }[]
+    }[],
+    newLinkedExpenseRequests?: NewLinkedCardExpenseRequest[]
   ) => {
     setBudgetWithManualSync((prev) => {
-      const resolvedCards = resolveCreditCards(creditCards);
+      let resolvedCards = resolveCreditCards(creditCards);
       const hasMonthly =
         Array.isArray(monthlyPaymentUpdates) && monthlyPaymentUpdates.length > 0;
       const hasInstallmentAdds =
         Array.isArray(installmentScheduleAdditions) &&
         installmentScheduleAdditions.length > 0;
+      const hasNewLinked =
+        Array.isArray(newLinkedExpenseRequests) &&
+        newLinkedExpenseRequests.length > 0;
 
-      if (!hasMonthly && !hasInstallmentAdds) {
+      if (!hasMonthly && !hasInstallmentAdds && !hasNewLinked) {
         return { ...prev, creditCards: resolvedCards };
       }
 
@@ -1169,10 +1173,48 @@ export default function App() {
         paid: { ...exp.paid },
       }));
 
+      if (hasNewLinked && newLinkedExpenseRequests) {
+        newLinkedExpenseRequests.forEach((req) => {
+          const cardIdx = resolvedCards.findIndex((c) => c.id === req.cardId);
+          if (cardIdx < 0) return;
+          const card = resolvedCards[cardIdx];
+          const cleanName = req.name.trim() || card.name;
+          const cleanNote = req.note.trim() || '-';
+          const cleanAmt =
+            Math.round(Math.max(0, Number(req.amount) || 0) * 100) / 100;
+          const targetMonth = req.month || prev.activeMonth;
+          const nextId =
+            nextExpenses.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+          const amounts: Record<string, number> = {};
+          prev.months.forEach((mon) => {
+            amounts[mon] = mon === targetMonth ? cleanAmt : 0;
+          });
+          amounts[targetMonth] = cleanAmt;
+          nextExpenses.push({
+            id: nextId,
+            name: cleanName,
+            note: cleanNote,
+            category: req.category,
+            amounts,
+            paid: req.paid ? { [targetMonth]: true } : {},
+          });
+          resolvedCards = resolvedCards.map((c, idx) =>
+            idx === cardIdx
+              ? {
+                  ...c,
+                  linkedExpenseId: nextId,
+                  linkedExpenseName: cleanName,
+                }
+              : c
+          );
+        });
+      }
+
       if (hasMonthly && monthlyPaymentUpdates) {
         monthlyPaymentUpdates.forEach((upd) => {
-          const card = resolvedCards.find((c) => c.id === upd.cardId);
-          if (!card) return;
+          const cardIdx = resolvedCards.findIndex((c) => c.id === upd.cardId);
+          if (cardIdx < 0) return;
+          const card = resolvedCards[cardIdx];
           const cleanAmt =
             Math.round(Math.max(0, Number(upd.amount) || 0) * 100) / 100;
           const linked = findLinkedCreditCardExpense(card, nextExpenses);
@@ -1198,6 +1240,15 @@ export default function App() {
               amounts,
               paid: { [upd.month]: Boolean(upd.paid) },
             });
+            resolvedCards = resolvedCards.map((c, idx) =>
+              idx === cardIdx
+                ? {
+                    ...c,
+                    linkedExpenseId: nextId,
+                    linkedExpenseName: card.name,
+                  }
+                : c
+            );
           }
         });
       }
@@ -1205,8 +1256,10 @@ export default function App() {
       if (hasInstallmentAdds && installmentScheduleAdditions) {
         const addedMonths: string[] = [];
         installmentScheduleAdditions.forEach((add) => {
-          const card = resolvedCards.find((c) => c.id === add.cardId);
-          if (!card || add.remainingMonths <= 0 || add.monthlyAmount === 0) return;
+          const cardIdx = resolvedCards.findIndex((c) => c.id === add.cardId);
+          if (cardIdx < 0) return;
+          const card = resolvedCards[cardIdx];
+          if (add.remainingMonths <= 0 || add.monthlyAmount === 0) return;
 
           const seq = buildFutureMonthSequence(
             prev.months,
@@ -1232,6 +1285,15 @@ export default function App() {
               paid: {},
             });
             linked = nextExpenses[nextExpenses.length - 1];
+            resolvedCards = resolvedCards.map((c, idx) =>
+              idx === cardIdx
+                ? {
+                    ...c,
+                    linkedExpenseId: nextId,
+                    linkedExpenseName: card.name,
+                  }
+                : c
+            );
           } else if (add.monthlyAmount > 0 && (!linked.note || linked.note === '-')) {
             linked.note = `ผ่อน0%: ${add.itemName}`;
           }
@@ -1381,7 +1443,7 @@ export default function App() {
 
       const resolvedCards = resolveCreditCards(prev.creditCards);
       const matchedCardId = exp
-        ? findMatchingCreditCardId(resolvedCards, exp.name)
+        ? findMatchingCreditCardId(resolvedCards, exp.name, exp.id)
         : null;
 
       const nextCards =
@@ -1956,6 +2018,32 @@ export default function App() {
     });
   };
 
+  const handleRenameExpenses = (expenseIds: number[], newName: string) => {
+    const cleanName = newName.normalize('NFC').trim();
+    if (!cleanName || !Array.isArray(expenseIds) || expenseIds.length === 0) {
+      return;
+    }
+    const idSet = new Set(expenseIds);
+    setBudgetWithManualSync((prev) => {
+      const updatedExpenses = prev.expenses.map((exp) =>
+        idSet.has(exp.id) ? { ...exp, name: cleanName } : exp
+      );
+      const resolvedCards = resolveCreditCards(prev.creditCards);
+      const nextCards = resolvedCards.map((card) =>
+        typeof card.linkedExpenseId === 'number' &&
+        idSet.has(card.linkedExpenseId)
+          ? { ...card, linkedExpenseName: cleanName }
+          : card
+      );
+      return {
+        ...prev,
+        creditCards: nextCards,
+        expenses: updatedExpenses,
+      };
+    });
+    setSyncBannerMsg(`เปลี่ยนชื่อรายการเป็น "${cleanName}" เรียบร้อยแล้ว`);
+  };
+
   const handleEditExtraIncome = (index: number, name: string, amount: number) => {
     setBudgetWithManualSync((prev) => {
       const m = prev.activeMonth;
@@ -2274,13 +2362,22 @@ export default function App() {
           const resolvedCards = resolveCreditCards(prev.creditCards);
           const matchedCardId = findMatchingCreditCardId(
             resolvedCards,
-            target.name
+            target.name,
+            target.id
           );
           if (matchedCardId) {
             nextCreditCards = resolvedCards.map((card) =>
               card.id === matchedCardId
                 ? {
                     ...card,
+                    linkedExpenseId:
+                      card.linkedExpenseId === id
+                        ? undefined
+                        : card.linkedExpenseId,
+                    linkedExpenseName:
+                      card.linkedExpenseId === id
+                        ? undefined
+                        : card.linkedExpenseName,
                     installments: sanitizeInstallments(card.installments).map(
                       (inst) => ({ ...inst, syncedToSchedule: false })
                     ),
@@ -2977,6 +3074,7 @@ export default function App() {
             onTogglePaid={handleTogglePaid}
             onQuickUpdateExpenseAmount={handleQuickUpdateExpenseAmount}
             onEditExpense={(item) => setEditingExpense(item)}
+            onRenameExpenses={handleRenameExpenses}
             onRequestDeleteExpense={(id, name, sourceMonth) =>
               setConfirmAction({ type: 'delete-expense', id, name, sourceMonth })
             }
@@ -3043,6 +3141,7 @@ export default function App() {
         activeMonth={state.activeMonth}
         expenses={state.expenses}
         onClose={() => setIsExpenseModalOpen(false)}
+        onRenameExistingExpense={handleRenameExpenses}
         onSubmit={handleAddExpense}
       />
 
@@ -3067,6 +3166,7 @@ export default function App() {
         expenses={state.expenses}
         expense={editingExpense}
         onClose={() => setEditingExpense(null)}
+        onRenameExistingExpense={handleRenameExpenses}
         onSubmit={handleEditExpense}
       />
 
