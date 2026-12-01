@@ -404,13 +404,18 @@ function parseCreditCardsTabRows(
   );
   if (!creditCardTabRows || creditCardTabRows.length < 2) return base;
   const rows = creditCardTabRows.slice(1);
+  const matchedRowIndices = new Set<number>();
+
   const parsed = base.map((card) => {
-    const match = rows.find((r) => {
+    const matchIdx = rows.findIndex((r) => {
       const idCell = String(r[0] || '').trim();
       const nameCell = String(r[1] || '').trim();
       return idCell === card.id || nameCell === card.name;
     });
-    if (!match) return card;
+    if (matchIdx === -1) return card;
+    matchedRowIndices.add(matchIdx);
+    const match = rows[matchIdx];
+    const nameCell = String(match[1] || '').trim();
     const limit = Math.max(0, parseNumericCell(match[2]));
     const modeRaw = String(match[3] || '').trim().toLowerCase();
     const balanceMode: CreditCardBalanceMode =
@@ -427,14 +432,84 @@ function parseCreditCardsTabRows(
         // Keep previous installments if JSON column is malformed
       }
     }
+    let metaExtra: { issuerLabel?: string; accentColor?: string } = {};
+    const rawMetaJson = String(match[7] || '').trim();
+    if (rawMetaJson.startsWith('{')) {
+      try {
+        metaExtra = JSON.parse(rawMetaJson) || {};
+      } catch {
+        // ignore malformed metadata JSON
+      }
+    }
     return {
       ...card,
+      name: card.isCustom && nameCell ? nameCell : card.name,
+      issuerLabel:
+        card.isCustom && typeof metaExtra.issuerLabel === 'string' && metaExtra.issuerLabel.trim()
+          ? metaExtra.issuerLabel.trim()
+          : card.issuerLabel,
+      accentColor:
+        typeof metaExtra.accentColor === 'string' && metaExtra.accentColor.trim()
+          ? metaExtra.accentColor.trim()
+          : card.accentColor,
       creditLimit: limit,
       balanceMode,
       customBalance,
       installments,
     };
   });
+
+  rows.forEach((match, idx) => {
+    if (matchedRowIndices.has(idx)) return;
+    const idCell = String(match[0] || '').trim();
+    const nameCell = String(match[1] || '').trim();
+    if (!nameCell) return;
+
+    const limit = Math.max(0, parseNumericCell(match[2]));
+    const modeRaw = String(match[3] || '').trim().toLowerCase();
+    const balanceMode: CreditCardBalanceMode =
+      modeRaw === 'custom' || modeRaw.includes('กำหนดเอง')
+        ? 'custom'
+        : 'schedule';
+    const customBalance = Math.max(0, parseNumericCell(match[4]));
+    let installments: CreditCardInstallment[] = [];
+    const rawJson = String(match[6] || '').trim();
+    if (rawJson.startsWith('[')) {
+      try {
+        installments = sanitizeInstallments(JSON.parse(rawJson));
+      } catch {
+        // ignore malformed JSON
+      }
+    }
+    let metaExtra: { issuerLabel?: string; accentColor?: string; isCustom?: boolean } = {};
+    const rawMetaJson = String(match[7] || '').trim();
+    if (rawMetaJson.startsWith('{')) {
+      try {
+        metaExtra = JSON.parse(rawMetaJson) || {};
+      } catch {
+        // ignore malformed JSON
+      }
+    }
+
+    parsed.push({
+      id: idCell || `custom_sheet_${idx + 1}`,
+      name: nameCell,
+      issuerLabel:
+        typeof metaExtra.issuerLabel === 'string' && metaExtra.issuerLabel.trim()
+          ? metaExtra.issuerLabel.trim()
+          : 'บัตรเครดิตเพิ่มเติม',
+      creditLimit: limit,
+      balanceMode,
+      customBalance,
+      accentColor:
+        typeof metaExtra.accentColor === 'string' && metaExtra.accentColor.trim()
+          ? metaExtra.accentColor.trim()
+          : '#0F766E',
+      installments,
+      isCustom: true,
+    });
+  });
+
   return resolveCreditCards(parsed);
 }
 
@@ -1333,6 +1408,7 @@ export async function writeBudgetStateToTabs(
         'ยอดใช้คงเหลือ (กำหนดเอง)',
         'รายการผ่อน 0% (สรุป)',
         'ข้อมูลผ่อน 0% (JSON)',
+        'ข้อมูลบัตรเพิ่มเติม (JSON)',
       ];
       const cardRows = resolveCreditCards(state.creditCards).map((c) => {
         const insts = sanitizeInstallments(c.installments);
@@ -1353,6 +1429,11 @@ export async function writeBudgetStateToTabs(
           Number(c.customBalance) || 0,
           summaryText,
           JSON.stringify(insts),
+          JSON.stringify({
+            issuerLabel: c.issuerLabel,
+            accentColor: c.accentColor,
+            isCustom: Boolean(c.isCustom),
+          }),
         ];
       });
       rangesToClear.push(`'บัตรเครดิต'!A1:H200`);

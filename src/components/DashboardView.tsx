@@ -1059,7 +1059,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              ภาพรวมบัตรเครดิต (6 ใบ)
+              ภาพรวมบัตรเครดิต ({cardOverview.metrics.length} ใบ)
             </button>
           </div>
         </div>
@@ -1738,7 +1738,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-4 h-4 text-[#006A63] shrink-0" />
                   <h3 className="text-base font-heading font-bold text-slate-900">
-                    ภาพรวมบัตรเครดิตและวงเงินคงเหลือ (6 ใบ)
+                    ภาพรวมบัตรเครดิตและวงเงินคงเหลือ ({cardOverview.metrics.length} ใบ)
                   </h3>
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1760,7 +1760,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
               <div className="p-3.5 sm:p-4 bg-slate-50/60">
                 <div className="text-[11px] font-heading font-medium text-slate-500">
-                  วงเงินรวม (6 บัตร)
+                  วงเงินรวม ({cardOverview.metrics.length} บัตร)
                 </div>
                 <div className="text-lg sm:text-xl font-num font-bold text-slate-900 mt-1">
                   {cardOverview.totalLimit > 0
@@ -1768,7 +1768,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : 'ยังไม่ตั้งวงเงิน'}
                 </div>
                 <div className="text-[11px] font-num text-slate-500 mt-1">
-                  ตั้งวงเงินแล้ว {cardOverview.configuredCount} / 6 ใบ
+                  ตั้งวงเงินแล้ว {cardOverview.configuredCount} / {cardOverview.metrics.length} ใบ
                 </div>
               </div>
 

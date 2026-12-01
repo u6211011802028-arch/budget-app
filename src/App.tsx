@@ -2563,7 +2563,7 @@ export default function App() {
                   : 'border-transparent text-teal-100 hover:text-white'
               }`}
             >
-              บัตรเครดิต (6 ใบ)
+              บัตรเครดิต ({resolveCreditCards(state.creditCards).length} ใบ)
             </button>
             <button
               type="button"
@@ -3162,7 +3162,7 @@ export default function App() {
           }`}
         >
           <CreditCard className="w-4 h-4" />
-          <span>บัตร 6 ใบ</span>
+          <span>บัตร {resolveCreditCards(state.creditCards).length} ใบ</span>
         </button>
 
         <button

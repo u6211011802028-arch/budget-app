@@ -30,6 +30,7 @@ import {
   MonthExpenseView,
 } from '../types/budget';
 import {
+  CARD_ACCENT_COLORS,
   ComputedCreditCardMetrics,
   ComputedInstallmentView,
   applySharedCardLimit,
@@ -151,11 +152,27 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   );
 
   const [editingCardId, setEditingCardId] = useState<CreditCardId | null>(null);
+  const [draftCardName, setDraftCardName] = useState('');
+  const [draftCardIssuer, setDraftCardIssuer] = useState('');
+  const [draftCardColor, setDraftCardColor] = useState(CARD_ACCENT_COLORS[0].color);
+  const [singleEditError, setSingleEditError] = useState('');
+  const [confirmDeleteCustomCard, setConfirmDeleteCustomCard] = useState(false);
   const [draftLimit, setDraftLimit] = useState('');
   const [draftMode, setDraftMode] = useState<CreditCardBalanceMode>('schedule');
   const [draftCustomBalance, setDraftCustomBalance] = useState('');
   const [draftMonthPayment, setDraftMonthPayment] = useState('');
   const [draftMonthPaid, setDraftMonthPaid] = useState(false);
+
+  // Add New Card Modal State
+  const [isAddCardModalOpen, setIsAddCardModalOpen] = useState(false);
+  const [newCardName, setNewCardName] = useState('');
+  const [newCardIssuer, setNewCardIssuer] = useState('');
+  const [newCardLimit, setNewCardLimit] = useState('');
+  const [newCardUsed, setNewCardUsed] = useState('');
+  const [newCardMonthPayment, setNewCardMonthPayment] = useState('');
+  const [newCardMonthPaid, setNewCardMonthPaid] = useState(false);
+  const [newCardColor, setNewCardColor] = useState(CARD_ACCENT_COLORS[0].color);
+  const [addCardError, setAddCardError] = useState('');
 
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [batchDrafts, setBatchDrafts] = useState<
@@ -496,8 +513,77 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     onUpdateCreditCards(nextCards, undefined, scheduleAdds);
   };
 
+  const openAddCardModal = () => {
+    setNewCardName('');
+    setNewCardIssuer('');
+    setNewCardLimit('');
+    setNewCardUsed('');
+    setNewCardMonthPayment('');
+    setNewCardMonthPaid(false);
+    setNewCardColor(
+      CARD_ACCENT_COLORS[cards.length % CARD_ACCENT_COLORS.length].color
+    );
+    setAddCardError('');
+    setIsAddCardModalOpen(true);
+  };
+
+  const handleCreateCard = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newCardName.trim();
+    if (!cleanName) {
+      setAddCardError('กรุณาระบุชื่อบัตรเครดิต');
+      return;
+    }
+    const normalize = (s: string) =>
+      s.normalize('NFC').trim().toLowerCase().replace(/\s+/g, '');
+    if (cards.some((c) => normalize(c.name) === normalize(cleanName))) {
+      setAddCardError(`มีบัตรชื่อ "${cleanName}" อยู่ในรายการแล้ว`);
+      return;
+    }
+
+    const limitNum = Math.max(0, Number(newCardLimit) || 0);
+    const usedNum = Math.max(0, Number(newCardUsed) || 0);
+    const monthPayNum = Math.max(0, Number(newCardMonthPayment) || 0);
+    const cardId: CreditCardId = `card_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+
+    const newCard: CreditCardConfig = {
+      id: cardId,
+      name: cleanName,
+      issuerLabel: newCardIssuer.trim() || 'บัตรเครดิตเพิ่มเติม',
+      creditLimit: limitNum,
+      balanceMode: usedNum > 0 ? 'custom' : 'schedule',
+      customBalance: usedNum,
+      accentColor: newCardColor || CARD_ACCENT_COLORS[0].color,
+      installments: [],
+      isCustom: true,
+    };
+
+    const nextCards = [...cards, newCard];
+    const monthlyUpdates: CreditCardMonthlyPaymentUpdate[] | undefined =
+      monthPayNum > 0 || newCardMonthPaid
+        ? [
+            {
+              cardId,
+              month: m,
+              amount: monthPayNum,
+              paid: newCardMonthPaid,
+            },
+          ]
+        : undefined;
+
+    onUpdateCreditCards(nextCards, monthlyUpdates);
+    setIsAddCardModalOpen(false);
+  };
+
   const openSingleEdit = (metric: ComputedCreditCardMetrics) => {
     setEditingCardId(metric.card.id);
+    setDraftCardName(metric.card.name);
+    setDraftCardIssuer(metric.card.issuerLabel);
+    setDraftCardColor(metric.card.accentColor || CARD_ACCENT_COLORS[0].color);
+    setSingleEditError('');
+    setConfirmDeleteCustomCard(false);
     setDraftLimit(metric.card.creditLimit > 0 ? String(metric.card.creditLimit) : '');
     setDraftMode(metric.card.balanceMode);
     setDraftCustomBalance(
@@ -512,6 +598,27 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const handleSaveSingle = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCardId) return;
+    const isCustomCard = Boolean(editingMetric?.card.isCustom);
+    const cleanName = draftCardName.trim();
+    if (isCustomCard) {
+      if (!cleanName) {
+        setSingleEditError('กรุณาระบุชื่อบัตร');
+        return;
+      }
+      const normalize = (s: string) =>
+        s.normalize('NFC').trim().toLowerCase().replace(/\s+/g, '');
+      if (
+        cards.some(
+          (c) =>
+            c.id !== editingCardId &&
+            normalize(c.name) === normalize(cleanName)
+        )
+      ) {
+        setSingleEditError(`มีบัตรชื่อ "${cleanName}" อยู่ในรายการแล้ว`);
+        return;
+      }
+    }
+
     const nextLimit = Math.max(0, Number(draftLimit) || 0);
     const nextCustom = Math.max(0, Number(draftCustomBalance) || 0);
     const nextMonthPayment = Math.max(0, Number(draftMonthPayment) || 0);
@@ -520,6 +627,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       c.id === editingCardId
         ? {
             ...c,
+            ...(isCustomCard
+              ? {
+                  name: cleanName,
+                  issuerLabel: draftCardIssuer.trim() || 'บัตรเครดิตเพิ่มเติม',
+                  accentColor: draftCardColor || c.accentColor,
+                }
+              : {}),
             balanceMode: draftMode,
             customBalance: nextCustom,
           }
@@ -536,6 +650,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       },
     ]);
     setEditingCardId(null);
+  };
+
+  const handleDeleteCustomCard = (cardId: CreditCardId) => {
+    const nextCards = cards.filter((c) => c.id !== cardId);
+    onUpdateCreditCards(nextCards);
+    setEditingCardId(null);
+    setConfirmDeleteCustomCard(false);
   };
 
   const openBatchModal = () => {
@@ -764,20 +885,30 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
           <div>
             <h1 className="text-lg sm:text-xl font-heading font-bold text-slate-900">
-              บัตรเครดิตและระยะเวลาปลดหนี้ (6 บัตร)
+              บัตรเครดิตและระยะเวลาปลดหนี้ ({cards.length} บัตร)
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               เชื่อมโยงยอดจ่ายเดือน {m} · บันทึกรายการผ่อน 0% แยกแต่ละบัตร · บัตร 1–3 ใช้วงเงินร่วมกัน
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openBatchModal}
-            className="inline-flex items-center gap-1.5 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg transition self-start sm:self-auto whitespace-nowrap shrink-0"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-            <span>ตั้งค่าทั้งหมด (6 บัตร)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={openAddCardModal}
+              className="inline-flex items-center gap-1.5 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg transition whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>เพิ่มบัตรใหม่</span>
+            </button>
+            <button
+              type="button"
+              onClick={openBatchModal}
+              className="inline-flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-heading text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg transition whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-[#006A63]" />
+              <span>ตั้งค่าทั้งหมด ({cards.length} บัตร)</span>
+            </button>
+          </div>
         </div>
 
         {/* 4-Column Unboxed Hairline KPI Strip */}
@@ -792,7 +923,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             <div className="text-xs text-slate-500 mt-0.5">
               ตั้งวงเงินแล้ว{' '}
               <span className="font-num font-semibold text-[#006A63]">
-                {summary.configuredCount}/6
+                {summary.configuredCount}/{cards.length}
               </span>{' '}
               บัตร (1–3 นับ 1 วงเงิน)
             </div>
@@ -808,7 +939,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             <div className="text-xs text-slate-500 mt-0.5">
               {summary.totalLimit > 0
                 ? `ใช้วงเงินรวม ${((summary.totalUsed / summary.totalLimit) * 100).toFixed(1)}%`
-                : 'รวมยอดใช้ไป / ค้างชำระทั้ง 6 บัตร'}
+                : `รวมยอดใช้ไป / ค้างชำระทั้ง ${cards.length} บัตร`}
             </div>
           </div>
 
@@ -916,7 +1047,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            รายการบัตร 6 ใบ & ผ่อน 0%
+            รายการบัตร {cards.length} ใบ &amp; ผ่อน 0%
           </button>
           <button
             type="button"
@@ -977,11 +1108,16 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     <div className="min-w-0">
                       <div className="text-[11px] text-white/75 font-heading flex items-center gap-1.5">
                         <span>
-                          0{idx + 1} · {card.issuerLabel}
+                          {String(idx + 1).padStart(2, '0')} · {card.issuerLabel}
                         </span>
                         {cm.isSharedLimit && (
                           <span className="text-white/90 font-medium">
                             · วงเงินร่วม 1–3
+                          </span>
+                        )}
+                        {card.isCustom && (
+                          <span className="text-white/90 font-medium">
+                            · เพิ่มเอง
                           </span>
                         )}
                       </div>
@@ -1345,7 +1481,11 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2.5 py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
                 >
                   <CreditCard className="w-3.5 h-3.5" />
-                  <span>ตั้งค่าวงเงิน / ยอดบัตร</span>
+                  <span>
+                    {card.isCustom
+                      ? 'แก้ไข / ตั้งค่าบัตร'
+                      : 'ตั้งค่าวงเงิน / ยอดบัตร'}
+                  </span>
                 </button>
 
                 {linkedExpense && cm.activeMonthPayment > 0 ? (
@@ -1391,7 +1531,10 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               บัตร 1–3 แสดงยอดใช้ร่วมกันเทียบกับวงเงินเดียวกันและวงเงินคงเหลือ
             </p>
           </div>
-          <div className="h-[290px] w-full">
+          <div
+            className="w-full"
+            style={{ height: `${Math.max(290, cards.length * 46)}px` }}
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={chartData}
@@ -1964,6 +2107,69 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             </div>
 
             <form onSubmit={handleSaveSingle} className="space-y-4">
+              {editingMetric.card.isCustom && (
+                <div className="space-y-3 pb-3 border-b border-slate-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="single-card-name"
+                        className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                      >
+                        ชื่อบัตรเครดิต
+                      </label>
+                      <input
+                        id="single-card-name"
+                        type="text"
+                        value={draftCardName}
+                        onChange={(e) => {
+                          setDraftCardName(e.target.value);
+                          setSingleEditError('');
+                        }}
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="single-card-issuer"
+                        className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                      >
+                        ธนาคาร / ผู้ออกบัตร
+                      </label>
+                      <input
+                        id="single-card-issuer"
+                        type="text"
+                        value={draftCardIssuer}
+                        onChange={(e) => setDraftCardIssuer(e.target.value)}
+                        placeholder="เช่น SCB, UOB, กรุงศรี"
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs font-heading font-medium text-slate-600 mb-1.5">
+                      สีหน้าบัตร
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {CARD_ACCENT_COLORS.map((swatch) => (
+                        <button
+                          key={swatch.color}
+                          type="button"
+                          onClick={() => setDraftCardColor(swatch.color)}
+                          title={swatch.label}
+                          aria-label={swatch.label}
+                          className={`w-6 h-6 rounded-full transition ${
+                            draftCardColor === swatch.color
+                              ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
+                              : 'opacity-80 hover:opacity-100'
+                          }`}
+                          style={{ backgroundColor: swatch.color }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label
                   htmlFor="single-card-limit"
@@ -2082,19 +2288,245 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
               </div>
 
+              {singleEditError && (
+                <div className="text-xs font-heading text-rose-600">
+                  {singleEditError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <div>
+                  {editingMetric.card.isCustom &&
+                    (confirmDeleteCustomCard ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleDeleteCustomCard(editingMetric.card.id)
+                          }
+                          className="px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-heading font-semibold"
+                        >
+                          ยืนยันลบบัตร
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCustomCard(false)}
+                          className="px-2 py-1.5 rounded-md text-xs font-heading text-slate-500 hover:bg-slate-100"
+                        >
+                          ไม่ลบ
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCustomCard(true)}
+                        className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 hover:text-rose-700 hover:underline"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>ลบบัตรนี้</span>
+                      </button>
+                    ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCardId(null)}
+                    className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                  >
+                    บันทึกข้อมูลบัตร
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add New Credit Card Modal */}
+      {isAddCardModalOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-lg font-heading font-bold text-slate-900">
+                  เพิ่มบัตรเครดิตใหม่
+                </h3>
+                <p className="text-xs text-slate-500">
+                  เพิ่มบัตรเข้าพอร์ตเพื่อติดตามวงเงินคงเหลือ ยอดจ่ายรายเดือน และรายการผ่อน 0%
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddCardModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                aria-label="ปิด"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCard} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="new-card-name"
+                  className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                >
+                  ชื่อบัตรเครดิต <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="new-card-name"
+                  type="text"
+                  value={newCardName}
+                  onChange={(e) => {
+                    setNewCardName(e.target.value);
+                    setAddCardError('');
+                  }}
+                  placeholder="เช่น บัตร SCB Up2Me, บัตรกรุงศรี, บัตร UOB"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-card-issuer"
+                  className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                >
+                  ธนาคาร / ผู้ออกบัตร (ไม่บังคับ)
+                </label>
+                <input
+                  id="new-card-issuer"
+                  type="text"
+                  value={newCardIssuer}
+                  onChange={(e) => setNewCardIssuer(e.target.value)}
+                  placeholder="เช่น SCB, Krungsri, UOB, Bangkok Bank"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="new-card-limit"
+                    className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                  >
+                    วงเงินบัตร (บาท)
+                  </label>
+                  <input
+                    id="new-card-limit"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={newCardLimit}
+                    onChange={(e) => setNewCardLimit(e.target.value)}
+                    placeholder="เช่น 30000"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="new-card-used"
+                    className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                  >
+                    ยอดใช้ไปปัจจุบัน (บาท)
+                  </label>
+                  <input
+                    id="new-card-used"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={newCardUsed}
+                    onChange={(e) => setNewCardUsed(e.target.value)}
+                    placeholder="เช่น 0"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-card-month-pay"
+                  className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                >
+                  ยอดที่จ่ายในเดือน {m} (บาท · เชื่อมตารางรายจ่ายให้อัตโนมัติ)
+                </label>
+                <div className="flex items-center gap-3">
+                  <input
+                    id="new-card-month-pay"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={newCardMonthPayment}
+                    onChange={(e) => setNewCardMonthPayment(e.target.value)}
+                    placeholder="เช่น 0"
+                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                  />
+                  <label className="inline-flex items-center gap-1.5 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={newCardMonthPaid}
+                      onChange={(e) => setNewCardMonthPaid(e.target.checked)}
+                      className="w-4 h-4 accent-[#006A63] rounded"
+                    />
+                    <span>จ่ายแล้ว</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-heading font-medium text-slate-600 mb-1.5">
+                  สีหน้าบัตร
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {CARD_ACCENT_COLORS.map((swatch) => (
+                    <button
+                      key={swatch.color}
+                      type="button"
+                      onClick={() => setNewCardColor(swatch.color)}
+                      title={swatch.label}
+                      aria-label={swatch.label}
+                      className={`w-7 h-7 rounded-full transition ${
+                        newCardColor === swatch.color
+                          ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
+                          : 'opacity-80 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: swatch.color }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {addCardError && (
+                <div className="text-xs font-heading text-rose-600">
+                  {addCardError}
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setEditingCardId(null)}
+                  onClick={() => setIsAddCardModalOpen(false)}
                   className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
                 >
-                  บันทึกข้อมูลบัตร
+                  <Plus className="w-4 h-4" />
+                  <span>เพิ่มบัตรเครดิต</span>
                 </button>
               </div>
             </form>
@@ -2102,7 +2534,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         </div>
       )}
 
-      {/* Batch Edit All 6 Cards Modal */}
+      {/* Batch Edit All Cards Modal */}
       {isBatchModalOpen && (
         <div
           className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
@@ -2113,7 +2545,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-lg font-heading font-bold text-slate-900">
-                  ตั้งค่าวงเงิน ยอดที่ใช้ไป และยอดที่จ่ายเดือน {m} (ทั้ง 6 บัตร)
+                  ตั้งค่าวงเงิน ยอดที่ใช้ไป และยอดที่จ่ายเดือน {m} (ทั้ง {cards.length} บัตร)
                 </h3>
                 <p className="text-xs text-slate-500">
                   บัตร 1–3 (บัตรบรูการ์ด, บัตรกสิกร1, บัตรกสิกร2) ใช้วงเงินร่วมกัน กรอกใบใดใบหนึ่งจะอัปเดตทั้ง 3 ใบเท่ากัน

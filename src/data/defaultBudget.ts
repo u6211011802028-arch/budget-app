@@ -539,11 +539,26 @@ export function sanitizeInstallments(
     });
 }
 
+export const CARD_ACCENT_COLORS: { label: string; color: string }[] = [
+  { label: 'เขียวมรกต', color: '#0F766E' },
+  { label: 'น้ำเงินรอยัล', color: '#1D4ED8' },
+  { label: 'ม่วงเข้ม', color: '#6D28D9' },
+  { label: 'แดงไวน์', color: '#9E1B32' },
+  { label: 'ทองแดง', color: '#B45309' },
+  { label: 'ฟ้าน้ำทะเล', color: '#0369A1' },
+  { label: 'เทาเข้ม', color: '#334155' },
+  { label: 'คราม', color: '#4338CA' },
+];
+
+const DEFAULT_CARD_ID_SET = new Set<string>(
+  DEFAULT_CREDIT_CARDS.map((c) => c.id)
+);
+
 export function resolveCreditCards(
   cards?: Partial<CreditCardConfig>[] | null
 ): CreditCardConfig[] {
   const list = Array.isArray(cards) ? cards : [];
-  const mapped = DEFAULT_CREDIT_CARDS.map((def) => {
+  const mappedDefaults: CreditCardConfig[] = DEFAULT_CREDIT_CARDS.map((def) => {
     const found = list.find(
       (c) => c && (c.id === def.id || c.name === def.name)
     );
@@ -561,13 +576,51 @@ export function resolveCreditCards(
     };
   });
 
+  const seenIds = new Set<string>(mappedDefaults.map((c) => c.id));
+  const customCards: CreditCardConfig[] = [];
+
+  list.forEach((raw, idx) => {
+    if (!raw) return;
+    const rawId = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const rawName = typeof raw.name === 'string' ? raw.name.trim() : '';
+    if (!rawName) return;
+    if (rawId && (DEFAULT_CARD_ID_SET.has(rawId) || seenIds.has(rawId))) {
+      return;
+    }
+    if (mappedDefaults.some((d) => d.name === rawName)) {
+      return;
+    }
+    const id = rawId || `custom_card_${idx + 1}`;
+    seenIds.add(id);
+    customCards.push({
+      id,
+      name: rawName,
+      issuerLabel:
+        typeof raw.issuerLabel === 'string' && raw.issuerLabel.trim()
+          ? raw.issuerLabel.trim()
+          : 'บัตรเครดิตเพิ่มเติม',
+      creditLimit: Math.max(0, Number(raw.creditLimit) || 0),
+      balanceMode: raw.balanceMode === 'custom' ? 'custom' : 'schedule',
+      customBalance: Math.max(0, Number(raw.customBalance) || 0),
+      accentColor:
+        typeof raw.accentColor === 'string' && raw.accentColor
+          ? raw.accentColor
+          : CARD_ACCENT_COLORS[customCards.length % CARD_ACCENT_COLORS.length]
+              .color,
+      installments: sanitizeInstallments(raw.installments),
+      isCustom: true,
+    });
+  });
+
+  const combined = [...mappedDefaults, ...customCards];
+
   // Cards 1, 2, 3 share the exact same credit limit pool
-  const sharedLimits = mapped
+  const sharedLimits = combined
     .filter((c) => isSharedLimitCard(c.id))
     .map((c) => c.creditLimit);
   const unifiedSharedLimit = sharedLimits.reduce((max, v) => Math.max(max, v), 0);
 
-  return mapped.map((c) =>
+  return combined.map((c) =>
     isSharedLimitCard(c.id) ? { ...c, creditLimit: unifiedSharedLimit } : c
   );
 }

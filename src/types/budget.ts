@@ -48,13 +48,15 @@ export interface TargetPercentages {
   personal: number;
 }
 
-export type CreditCardId =
+export type DefaultCreditCardId =
   | 'bluecard'
   | 'kbank1'
   | 'kbank2'
   | 'ktc'
   | 'central1'
   | 'central2';
+
+export type CreditCardId = DefaultCreditCardId | (string & {});
 
 export type CreditCardBalanceMode = 'schedule' | 'custom';
 
@@ -81,6 +83,7 @@ export interface CreditCardConfig {
   customBalance: number;
   accentColor: string;
   installments?: CreditCardInstallment[];
+  isCustom?: boolean;
 }
 
 export interface BudgetState {
