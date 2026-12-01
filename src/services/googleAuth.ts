@@ -176,119 +176,50 @@ export const getStoredUserProfile = (): {
   return null;
 };
 
-async function waitForGisOAuth2(timeoutMs = 5000): Promise<any | null> {
-  const w = window as any;
-  if (w.google?.accounts?.oauth2?.initTokenClient) {
-    return w.google.accounts.oauth2;
-  }
-
-  // Ensure GIS script element exists in document head if omitted or failed previously
-  if (
-    typeof document !== 'undefined' &&
-    !document.querySelector('script[src*="accounts.google.com/gsi/client"]')
-  ) {
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.defer = true;
-    document.head.appendChild(script);
-  }
-
-  const start = Date.now();
-  return new Promise((resolve) => {
-    const check = () => {
-      if (w.google?.accounts?.oauth2?.initTokenClient) {
-        resolve(w.google.accounts.oauth2);
-        return;
-      }
-      if (Date.now() - start >= timeoutMs) {
-        resolve(null);
-        return;
-      }
-      window.setTimeout(check, 80);
-    };
-    check();
-  });
-}
+export const subscribeTokenStorageSync = (
+  onTokenChange: (token: string | null) => void
+): (() => void) => {
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key !== TOKEN_STORAGE_KEY) return;
+    const stored = loadTokenFromStorage(auth.currentUser?.uid);
+    if (stored) {
+      cachedAccessToken = stored.accessToken;
+      cachedExpiresAt = stored.expiresAt;
+      onTokenChange(stored.accessToken);
+    } else {
+      cachedAccessToken = null;
+      cachedExpiresAt = 0;
+      onTokenChange(null);
+    }
+  };
+  window.addEventListener('storage', handleStorage);
+  return () => window.removeEventListener('storage', handleStorage);
+};
 
 /**
- * Attempts a silent Google OAuth2 access token refresh via Google Identity Services
- * using `prompt: 'none'` and the current Firebase user's email hint.
- * Succeeds without UI in standalone browsers when third-party/session cookies permit.
+ * Checks whether a valid non-expired Google OAuth2 access token is available in
+ * memory or shared browser storage without triggering background popups
+ * (GIS token requests always invoke window.open and are blocked outside clicks).
  */
 export const refreshAccessTokenSilently = async (
-  hintEmail?: string | null
+  _hintEmail?: string | null
 ): Promise<string | null> => {
   if (silentRefreshInFlight) {
     return silentRefreshInFlight;
   }
 
-  silentRefreshInFlight = (async () => {
-    const clientId = (firebaseConfig as any)?.oAuthClientId as string | undefined;
-    const hintProfile = loadUserHintFromStorage();
-    const email = hintEmail ?? auth.currentUser?.email ?? hintProfile?.email;
-    if (!clientId || !email) {
-      return null;
+  silentRefreshInFlight = Promise.resolve().then(() => {
+    if (cachedAccessToken && Date.now() < cachedExpiresAt) {
+      return cachedAccessToken;
     }
-
-    const oauth2 = await waitForGisOAuth2(5000);
-    if (!oauth2) {
-      return null;
+    const stored = loadTokenFromStorage(auth.currentUser?.uid);
+    if (stored) {
+      cachedAccessToken = stored.accessToken;
+      cachedExpiresAt = stored.expiresAt;
+      return stored.accessToken;
     }
-
-    return new Promise<string | null>((resolve) => {
-      let settled = false;
-      const timer = window.setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          resolve(null);
-        }
-      }, 4500);
-
-      const finish = (token: string | null) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        resolve(token);
-      };
-
-      try {
-        const tokenClient = oauth2.initTokenClient({
-          client_id: clientId,
-          scope: SCOPES.join(' '),
-          login_hint: email,
-          include_granted_scopes: true,
-          callback: (resp: any) => {
-            if (resp?.error || !resp?.access_token) {
-              finish(null);
-              return;
-            }
-            const ttlSec = Number(resp.expires_in) || DEFAULT_TOKEN_TTL_SEC;
-            const expiresAt =
-              Date.now() + ttlSec * 1000 - EXPIRY_SAFETY_BUFFER_MS;
-            const userLike =
-              auth.currentUser ??
-              (hintProfile
-                ? ({
-                    uid: hintProfile.uid,
-                    email: hintProfile.email,
-                    displayName: hintProfile.displayName,
-                  } as User)
-                : null);
-            saveTokenToStorage(resp.access_token, expiresAt, userLike);
-            finish(resp.access_token);
-          },
-          error_callback: () => {
-            finish(null);
-          },
-        });
-
-        tokenClient.requestAccessToken({ prompt: 'none' });
-      } catch {
-        finish(null);
-      }
-    });
-  })();
+    return null;
+  });
 
   try {
     return await silentRefreshInFlight;
@@ -345,17 +276,6 @@ export const initAuth = (
       }
 
       if (!isSigningIn) {
-        // Attempt silent token renewal before asking the user to click Sign in
-        const silentlyRefreshed = await refreshAccessTokenSilently(
-          currentUser.email
-        );
-        if (cancelled) return;
-
-        if (silentlyRefreshed) {
-          onAuthSuccess?.(currentUser, silentlyRefreshed);
-          return;
-        }
-
         removeTokenFromStorage();
         onAuthFailure?.(currentUser);
       }

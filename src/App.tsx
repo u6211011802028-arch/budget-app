@@ -50,11 +50,11 @@ import {
   getAccessToken,
   getCurrentAuthUser,
   getStoredUserProfile,
-  getTokenRemainingMs,
   googleSignIn,
   initAuth,
   logout,
   refreshAccessTokenSilently,
+  subscribeTokenStorageSync,
 } from './services/googleAuth';
 import {
   AuthExpiredError,
@@ -373,8 +373,6 @@ export default function App() {
 
   const stateRef = useRef(state);
   stateRef.current = state;
-  const userRef = useRef(user);
-  userRef.current = user;
   const sheetConnRef = useRef(sheetConn);
   sheetConnRef.current = sheetConn;
   const needsAuthRef = useRef(needsAuth);
@@ -837,7 +835,6 @@ export default function App() {
 
   const hasAutoReconnectedRef = useRef(false);
   const reconnectAttemptedIdRef = useRef<string | null>(null);
-  const lastSilentRetryAtRef = useRef<number>(0);
 
   // Initialize Firebase Auth state listener
   useEffect(() => {
@@ -918,68 +915,50 @@ export default function App() {
     connectToSpreadsheet,
   ]);
 
-  // Proactive keep-alive + wake/focus/online silent token recovery
-  const attemptSilentRecovery = useCallback(async (force = false) => {
-    if (isLoggingInRef.current || isSyncingRef.current || isAutoSavingRef.current) {
-      return;
-    }
-    const activeProfile =
-      userRef.current || getCurrentAuthUser() || getStoredUserProfile();
-    if (!activeProfile) {
-      return;
-    }
-
-    const remaining = getTokenRemainingMs();
-    if (remaining >= 10 * 60 * 1000) {
+  // Keep auth status synchronized across focus/wake and other tabs without triggering popups
+  const syncTokenStatusFromCache = useCallback(() => {
+    if (isLoggingInRef.current) return;
+    const activeToken = getAccessToken();
+    if (activeToken) {
       if (needsAuthRef.current) {
         setNeedsAuth(false);
         setIsRestoringAuth(false);
         setSyncError(null);
       }
-      return;
-    }
-
-    const now = Date.now();
-    if (!force && now - lastSilentRetryAtRef.current < 25 * 1000) {
-      return;
-    }
-    lastSilentRetryAtRef.current = now;
-
-    const renewed = await refreshAccessTokenSilently(activeProfile.email);
-    if (renewed) {
-      setNeedsAuth(false);
-      setIsRestoringAuth(false);
-      setSyncError(null);
+    } else if (!needsAuthRef.current && !isSyncingRef.current && !isAutoSavingRef.current) {
+      setNeedsAuth(true);
     }
   }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void attemptSilentRecovery(false);
+        syncTokenStatusFromCache();
       }
     }, 45 * 1000);
 
     const handleWake = () => {
       if (document.visibilityState === 'visible') {
-        void attemptSilentRecovery(false);
+        syncTokenStatusFromCache();
       }
     };
-    const handleOnline = () => {
-      void attemptSilentRecovery(true);
-    };
+
+    const unsubscribeStorage = subscribeTokenStorageSync(() => {
+      syncTokenStatusFromCache();
+    });
 
     document.addEventListener('visibilitychange', handleWake);
     window.addEventListener('focus', handleWake);
-    window.addEventListener('online', handleOnline);
+    window.addEventListener('online', syncTokenStatusFromCache);
 
     return () => {
       window.clearInterval(timer);
+      unsubscribeStorage();
       document.removeEventListener('visibilitychange', handleWake);
       window.removeEventListener('focus', handleWake);
-      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('online', syncTokenStatusFromCache);
     };
-  }, [attemptSilentRecovery]);
+  }, [syncTokenStatusFromCache]);
 
   // Automatic debounced save to Google Sheets when data changes
   const connectedSpreadsheetId = sheetConn?.spreadsheetId;
