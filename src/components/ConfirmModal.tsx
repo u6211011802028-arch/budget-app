@@ -30,11 +30,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
@@ -54,7 +54,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             type="button"
             onClick={onCancel}
             disabled={isLoading}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+            className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
             aria-label="ปิดหน้าต่าง"
           >
             <X className="w-4 h-4" />
@@ -76,7 +76,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             type="button"
             onClick={onCancel}
             disabled={isLoading}
-            className="px-4 py-2 rounded-lg text-sm font-heading font-medium text-slate-600 hover:bg-slate-100 transition whitespace-nowrap"
+            className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-medium text-slate-600 hover:bg-slate-100 transition whitespace-nowrap"
           >
             {cancelLabel}
           </button>
@@ -84,7 +84,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             type="button"
             onClick={onConfirm}
             disabled={isLoading}
-            className={`px-4 py-2 rounded-lg text-sm font-heading font-semibold text-white transition whitespace-nowrap disabled:opacity-60 ${
+            className={`flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold text-white transition whitespace-nowrap disabled:opacity-60 ${
               variant === 'danger'
                 ? 'bg-orange-700 hover:bg-orange-800'
                 : 'bg-[#006A63] hover:bg-[#004D48]'

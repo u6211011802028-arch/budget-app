@@ -53,6 +53,7 @@ const InlineAmountInput: React.FC<InlineAmountInputProps> = ({
       <span className="text-xs font-num text-slate-400">฿</span>
       <input
         type="number"
+        inputMode="decimal"
         step="0.01"
         min="0"
         value={draft}
@@ -67,7 +68,7 @@ const InlineAmountInput: React.FC<InlineAmountInputProps> = ({
           }
         }}
         aria-label="แก้ไขจำนวนเงิน"
-        className={`w-24 sm:w-28 text-right font-num font-semibold text-sm px-2 py-1 rounded-md border border-transparent hover:border-slate-300 focus:border-[#006A63] focus:bg-white bg-transparent focus:outline-none transition ${
+        className={`w-24 sm:w-28 min-h-[38px] md:min-h-0 text-right font-num font-semibold text-base md:text-sm px-2 py-1 rounded-md border border-slate-200 md:border-transparent hover:border-slate-300 focus:border-[#006A63] focus:bg-white bg-slate-50/70 md:bg-transparent focus:outline-none transition ${
           isPaid ? 'text-[#0F766E]' : 'text-slate-900'
         }`}
       />
@@ -177,17 +178,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   }, [exps, searchQuery, categoryFilter, statusFilter]);
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4 sm:space-y-6">
       {/* Top Monthly Summary Strip (always visible without scrolling) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl p-4 border border-slate-200">
-          <div className="text-xs font-heading text-slate-500">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="bg-white rounded-xl p-3.5 sm:p-4 border border-slate-200">
+          <div className="text-[11px] sm:text-xs font-heading text-slate-500">
             รายรับพร้อมใช้ · {m}
           </div>
-          <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-1">
+          <div className="text-lg sm:text-2xl font-num font-bold text-slate-900 mt-1">
             ฿{fmt(incData.total)}
           </div>
-          <div className="text-[11px] font-heading text-slate-500 mt-1">
+          <div className="text-[11px] font-heading text-slate-500 mt-1 leading-snug">
             {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
               <span className="text-[#006A63] font-medium">
                 รายรับใหม่ ฿{fmt(incData.newIncomeTotal)} + ยกมาจาก {incData.rolloverSourceMonth} ฿{fmt(incData.rolloverFromPrevMonth)}
@@ -198,14 +199,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl p-4 border border-slate-200">
-          <div className="text-xs font-heading text-slate-500">
+        <div className="bg-white rounded-xl p-3.5 sm:p-4 border border-slate-200">
+          <div className="text-[11px] sm:text-xs font-heading text-slate-500">
             รายจ่ายรวม · {m}
           </div>
-          <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-1">
+          <div className="text-lg sm:text-2xl font-num font-bold text-slate-900 mt-1">
             ฿{fmt(totalExpense)}
           </div>
-          <div className="text-[11px] font-num text-slate-500 mt-1">
+          <div className="text-[11px] font-num text-slate-500 mt-1 leading-snug">
             จ่ายแล้ว ฿{fmt(paidTotal)} · รอชำระ ฿{fmt(unpaidTotal)}
             {carryOverTotal > 0 && (
               <span className="block text-amber-700 font-heading font-medium mt-0.5">
@@ -225,47 +226,47 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         </div>
 
         <div
-          className={`rounded-xl p-4 border ${
+          className={`rounded-xl p-3.5 sm:p-4 border ${
             effectiveRemaining < 0
               ? 'bg-orange-50/80 border-orange-300'
               : 'bg-[#E6F3F2]/80 border-[#006A63]/35'
           }`}
         >
           <div
-            className={`text-xs font-heading font-semibold ${
+            className={`text-[11px] sm:text-xs font-heading font-semibold ${
               effectiveRemaining < 0 ? 'text-orange-800' : 'text-[#006A63]'
             }`}
           >
             เงินเหลือใช้จริง · {m}
           </div>
           <div
-            className={`text-xl sm:text-2xl font-num font-bold mt-1 ${
+            className={`text-lg sm:text-2xl font-num font-bold mt-1 ${
               effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#006A63]'
             }`}
           >
             {effectiveRemaining < 0 ? '-฿' : '+฿'}
             {fmt(Math.abs(effectiveRemaining))}
           </div>
-          <div className="text-[11px] font-heading text-slate-600 mt-1">
+          <div className="text-[11px] font-heading text-slate-600 mt-1 leading-snug">
             {incData.manualActualRemaining !== null
               ? `ระบุยอดเอง · ในระบบ ฿${fmt(netRemaining)}`
               : 'รายรับสุทธิ − รายจ่ายทั้งหมดในเดือนนี้'}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl p-4 border border-slate-200">
-          <div className="text-xs font-heading text-slate-500">
+        <div className="bg-white rounded-xl p-3.5 sm:p-4 border border-slate-200">
+          <div className="text-[11px] sm:text-xs font-heading text-slate-500">
             คงเหลือในมือตอนนี้ · {m}
           </div>
           <div
-            className={`text-xl sm:text-2xl font-num font-bold mt-1 ${
+            className={`text-lg sm:text-2xl font-num font-bold mt-1 ${
               cashInHandNow < 0 ? 'text-orange-700' : 'text-[#0F766E]'
             }`}
           >
             {cashInHandNow < 0 ? '-฿' : '฿'}
             {fmt(Math.abs(cashInHandNow))}
           </div>
-          <div className="text-[11px] font-heading text-slate-500 mt-1">
+          <div className="text-[11px] font-heading text-slate-500 mt-1 leading-snug">
             หักเฉพาะรายการที่ติ๊กชำระแล้ว ({exps.filter((e) => e.isPaid).length}/{exps.length} บิล)
           </div>
         </div>
@@ -284,7 +285,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       />
 
       {/* Income Section */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+      <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
@@ -297,7 +298,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           <button
             type="button"
             onClick={onOpenIncomeModal}
-            className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-heading text-xs sm:text-sm font-medium px-3.5 py-2 rounded-lg transition self-start sm:self-auto whitespace-nowrap"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-heading text-xs sm:text-sm font-medium px-3.5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg transition self-start sm:self-auto whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>เพิ่มรายการรายรับ</span>
@@ -322,7 +323,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
             <label
               htmlFor="input-salary"
@@ -333,6 +334,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <input
               id="input-salary"
               type="number"
+              inputMode="decimal"
               step="0.01"
               value={incData.salary}
               onChange={(e) =>
@@ -342,7 +344,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   incData.side
                 )
               }
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
             />
             {incData.providentFund > 0 && (
               <div className="mt-1.5 flex items-center justify-between text-[11px] font-num">
@@ -374,6 +376,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <input
               id="input-salary-29"
               type="number"
+              inputMode="decimal"
               step="0.01"
               value={incData.salary29}
               onChange={(e) =>
@@ -383,7 +386,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   incData.side
                 )
               }
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
             />
             {incData.socialSecurity > 0 && (
               <div className="mt-1.5 flex items-center justify-between text-[11px] font-num">
@@ -415,6 +418,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <input
               id="input-side-income"
               type="number"
+              inputMode="decimal"
               step="0.01"
               value={incData.side}
               onChange={(e) =>
@@ -424,13 +428,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   Number(e.target.value) || 0
                 )
               }
-              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
             />
           </div>
         </div>
 
         {/* Payroll Recurring Deductions + Net Summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mt-3 sm:mt-4">
           <div className="p-3.5 rounded-lg bg-rose-50/50 border border-rose-200/80">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <label
@@ -446,6 +450,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <input
               id="input-social-security"
               type="number"
+              inputMode="decimal"
               step="0.01"
               min="0"
               value={incData.socialSecurity}
@@ -456,7 +461,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   applyDeductionsMonthly
                 )
               }
-              className="w-full bg-white border border-rose-200 rounded-lg px-3 py-1.5 font-num font-semibold text-slate-900 focus:outline-none focus:border-rose-500"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-rose-200 rounded-lg px-3 py-1.5 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-rose-500"
             />
           </div>
 
@@ -475,6 +480,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <input
               id="input-provident-fund"
               type="number"
+              inputMode="decimal"
               step="0.01"
               min="0"
               value={incData.providentFund}
@@ -485,7 +491,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   applyDeductionsMonthly
                 )
               }
-              className="w-full bg-white border border-rose-200 rounded-lg px-3 py-1.5 font-num font-semibold text-slate-900 focus:outline-none focus:border-rose-500"
+              className="w-full min-h-[42px] sm:min-h-0 bg-white border border-rose-200 rounded-lg px-3 py-1.5 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-rose-500"
             />
           </div>
 
@@ -514,7 +520,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-600 cursor-pointer mt-3">
+        <label className="inline-flex items-start sm:items-center gap-2.5 text-xs font-heading text-slate-600 cursor-pointer mt-3 min-h-[36px]">
           <input
             type="checkbox"
             checked={applyDeductionsMonthly}
@@ -529,7 +535,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 );
               }
             }}
-            className="w-3.5 h-3.5 accent-[#006A63] rounded"
+            className="mt-0.5 sm:mt-0 w-4 h-4 accent-[#006A63] rounded shrink-0"
           />
           <span>
             หักกองทุนสำรองเลี้ยงชีพ (รอบ 14) และประกันสังคม (รอบ 29) ประจำทุกเดือน (ตั้งแต่ {m} เป็นต้นไป)
@@ -545,24 +551,24 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               {incData.extras.map((ex, idx) => (
                 <div
                   key={`${ex.name}-${idx}`}
-                  className="flex items-center justify-between px-3.5 py-2 bg-white text-sm"
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-between px-3.5 py-2.5 bg-white text-sm gap-2"
                 >
-                  <span className="text-slate-700 font-medium">{ex.name}</span>
-                  <div className="flex items-center gap-3">
+                  <span className="text-slate-700 font-medium min-w-0 truncate">{ex.name}</span>
+                  <div className="flex items-center gap-2 sm:gap-3 ml-auto shrink-0">
                     <span className="font-num font-semibold text-emerald-700">
                       +฿{fmt(ex.amount)}
                     </span>
                     <button
                       type="button"
                       onClick={() => onEditExtraIncome(idx, ex)}
-                      className="text-xs text-[#006A63] hover:underline"
+                      className="text-xs text-[#006A63] hover:underline px-2 py-1 rounded-md hover:bg-[#E6F3F2]"
                     >
                       แก้ไข
                     </button>
                     <button
                       type="button"
                       onClick={() => onDeleteExtraIncome(idx)}
-                      className="text-xs text-rose-600 hover:underline"
+                      className="text-xs text-rose-600 hover:underline px-2 py-1 rounded-md hover:bg-rose-50"
                     >
                       ลบ
                     </button>
@@ -575,7 +581,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       </div>
 
       {/* Expense Checklist */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+      <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-4">
           <div>
             <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
@@ -586,52 +592,54 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full lg:w-auto">
+            <div className="relative w-full sm:w-48 lg:w-52">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ค้นหารายการ..."
-                className="border border-slate-300 rounded-lg pl-9 pr-3 py-1.5 text-sm focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg pl-9 pr-3 py-1.5 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
               />
             </div>
 
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
-            >
-              <option value="ALL">ทุกหมวดหมู่</option>
-              {EXPENSE_CATEGORY_OPTIONS.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.label}
-                </option>
-              ))}
-              {ESSENTIAL_SUBCATEGORIES.map((sc) => (
-                <option key={sc.key} value={`SUB:${sc.key}`}>
-                  ↳ จำเป็น: {sc.shortLabel}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full sm:w-auto min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 sm:px-3 py-1.5 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+              >
+                <option value="ALL">ทุกหมวดหมู่</option>
+                {EXPENSE_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.label}
+                  </option>
+                ))}
+                {ESSENTIAL_SUBCATEGORIES.map((sc) => (
+                  <option key={sc.key} value={`SUB:${sc.key}`}>
+                    ↳ จำเป็น: {sc.shortLabel}
+                  </option>
+                ))}
+              </select>
 
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as 'ALL' | 'UNPAID' | 'PAID')
-              }
-              className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
-            >
-              <option value="ALL">ทุกสถานะ</option>
-              <option value="UNPAID">รอชำระ</option>
-              <option value="PAID">ชำระแล้ว</option>
-            </select>
+              <select
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as 'ALL' | 'UNPAID' | 'PAID')
+                }
+                className="w-full sm:w-auto min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 sm:px-3 py-1.5 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+              >
+                <option value="ALL">ทุกสถานะ</option>
+                <option value="UNPAID">รอชำระ</option>
+                <option value="PAID">ชำระแล้ว</option>
+              </select>
+            </div>
 
             <button
               type="button"
               onClick={onOpenExpenseModal}
-              className="inline-flex items-center gap-1 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-sm font-medium px-3.5 py-1.5 rounded-lg transition whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-sm font-medium px-3.5 py-2 sm:py-1.5 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               <span>เพิ่มรายจ่าย</span>
@@ -666,7 +674,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         onClick={() =>
                           onRenameExpenses([pair.secondary.id], pair.primary.name)
                         }
-                        className="px-2.5 py-1 rounded bg-[#006A63] hover:bg-[#004D48] text-white font-heading font-semibold transition whitespace-nowrap"
+                        className="px-2.5 py-1.5 sm:py-1 rounded bg-[#006A63] hover:bg-[#004D48] text-white font-heading font-semibold transition whitespace-nowrap"
                       >
                         ใช้ชื่อ &quot;{pair.primary.name}&quot; ทั้งคู่
                       </button>
@@ -675,7 +683,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         onClick={() =>
                           onRenameExpenses([pair.primary.id], pair.secondary.name)
                         }
-                        className="px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-heading font-medium transition whitespace-nowrap"
+                        className="px-2.5 py-1.5 sm:py-1 rounded border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-heading font-medium transition whitespace-nowrap"
                       >
                         ใช้ชื่อ &quot;{pair.secondary.name}&quot;
                       </button>
@@ -683,7 +691,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onEditExpense(secondaryView)}
-                          className="px-2 py-1 rounded text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap"
+                          className="px-2.5 py-1.5 sm:py-1 rounded text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap"
                         >
                           แก้ไขเอง
                         </button>
@@ -693,7 +701,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         onClick={() =>
                           setDismissedPairs((prev) => [...prev, key])
                         }
-                        className="p-1 text-slate-400 hover:text-slate-600"
+                        className="p-1.5 text-slate-400 hover:text-slate-600"
                         aria-label="ซ่อนคำแนะนำนี้"
                         title="ซ่อนคำแนะนำนี้"
                       >
@@ -710,15 +718,152 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         {/* Concise Filtered Status Line */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-3 px-1">
           <span>
-            แสดง {filteredExps.length} จาก {exps.length} รายการ · คลิกตัวเลขในตารางเพื่อแก้ยอดเงินได้ทันที
+            แสดง {filteredExps.length} จาก {exps.length} รายการ · แตะที่ตัวเลขเพื่อแก้ยอดเงินได้ทันที
           </span>
           <span className="font-num font-semibold text-slate-700">
             รวมที่แสดง: ฿{fmt(filteredExps.reduce((s, e) => s + e.amount, 0))}
           </span>
         </div>
 
-        {/* Expense Table */}
-        <div className="overflow-x-auto">
+        {/* Mobile Touch Expense List (replaces horizontal wide table on phones) */}
+        <div className="md:hidden divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+          {filteredExps.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-400">
+              ไม่พบรายการที่ตรงกับเงื่อนไข
+            </div>
+          ) : (
+            filteredExps.map((item) => {
+              const isFuel = isFuelExpenseInput(
+                item.name,
+                item.category,
+                item.subCategory
+              );
+              const subCat = resolveEssentialSubcategory(item);
+              return (
+                <div
+                  key={item.carryOverKey || `${item.id}::${item.sourceMonth || m}`}
+                  className={`p-3.5 transition ${
+                    item.isPaid
+                      ? 'bg-emerald-50/40'
+                      : item.isCarryOver
+                      ? 'bg-amber-50/40'
+                      : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <label className="inline-flex items-center justify-center w-9 h-9 -ml-1.5 -mt-1 rounded-lg cursor-pointer shrink-0 hover:bg-slate-100/80">
+                        <input
+                          type="checkbox"
+                          checked={item.isPaid}
+                          onChange={() => onTogglePaid(item.id, item.sourceMonth)}
+                          className="w-5 h-5 accent-[#006A63] rounded cursor-pointer"
+                          aria-label={`ทำเครื่องหมาย ${item.name} ว่าชำระแล้ว`}
+                        />
+                      </label>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-sm font-heading font-semibold break-words ${
+                              item.isPaid ? 'line-through text-slate-400' : 'text-slate-900'
+                            }`}
+                          >
+                            {item.name}
+                          </span>
+                          {item.isCarryOver && item.sourceMonth && (
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-heading font-semibold whitespace-nowrap ${
+                                item.isPaid
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {item.isPaid
+                                ? `ค้างจ่าย ${item.sourceMonth} · จ่ายแล้ว`
+                                : `ค้างจ่ายจาก ${item.sourceMonth}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-heading text-slate-500 mt-0.5 leading-snug">
+                          {item.category}
+                          {subCat ? ` · ${subCat}` : ''}
+                          {item.note && item.note !== '-' ? ` · ${item.note}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      <InlineAmountInput
+                        value={item.amount}
+                        isPaid={item.isPaid}
+                        onCommit={(nextAmt) =>
+                          onQuickUpdateExpenseAmount(
+                            item.id,
+                            nextAmt,
+                            item.sourceMonth
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 pt-2 border-t border-slate-100/90 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onTogglePaid(item.id, item.sourceMonth)}
+                      className={`text-xs font-heading font-medium px-2.5 py-1.5 rounded-md transition ${
+                        item.isPaid
+                          ? 'text-[#0F766E] bg-emerald-100/60'
+                          : 'text-slate-600 bg-slate-100'
+                      }`}
+                    >
+                      {item.isPaid ? '✓ ชำระแล้ว' : 'ยังไม่ชำระ'}
+                    </button>
+
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      {isFuel && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onTransferFuelToBlueCard(item.id, item.sourceMonth)
+                          }
+                          className="inline-flex items-center text-xs font-heading font-semibold text-[#006A63] bg-[#E6F3F2] hover:bg-[#d3ebe9] px-2.5 py-1.5 rounded-md whitespace-nowrap transition"
+                        >
+                          ตัดเข้าบรูการ์ด
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onEditExpense(item)}
+                        className="inline-flex items-center gap-1 text-xs font-heading font-medium text-slate-600 hover:text-[#006A63] bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-md transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>แก้ไข</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRequestDeleteExpense(
+                            item.id,
+                            item.name,
+                            item.sourceMonth
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 bg-rose-50/60 border border-rose-200/70 px-2.5 py-1.5 rounded-md transition"
+                        aria-label={`ลบ ${item.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Expense Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#006A63] text-white text-xs font-heading">

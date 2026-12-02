@@ -73,6 +73,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isEditingPct, setIsEditingPct] = useState(false);
   const [donutMode, setDonutMode] = useState<'nested' | 'main'>('nested');
   const [analyticsTab, setAnalyticsTab] = useState<'overview' | 'budget' | 'cards'>('overview');
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const handleChange = () => setIsCompactViewport(mq.matches);
+    handleChange();
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   const targets = useMemo(
     () => resolveTargetPercentages(state.targetPercentages),
@@ -596,28 +608,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4 sm:space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Total Income */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-heading font-medium text-slate-500">
+        <div className="bg-white rounded-xl p-3.5 sm:p-5 border border-slate-200 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-heading font-medium text-slate-500 truncate">
               {incData.deductionsTotal > 0 ? `รายรับสุทธิ · ${m}` : `รายรับรวม · ${m}`}
             </span>
             <button
               type="button"
               onClick={onOpenIncomeModal}
-              className="text-xs text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap"
+              className="text-[11px] sm:text-xs text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap shrink-0"
             >
-              + แก้ไข/เพิ่ม
+              + แก้ไข
             </button>
           </div>
-          <div className="text-2xl sm:text-3xl font-num font-bold text-slate-900 mt-2">
+          <div className="text-lg sm:text-2xl xl:text-3xl font-num font-bold text-slate-900 mt-1.5 sm:mt-2">
             ฿{fmt(incData.total)}
           </div>
           <div
-            className="text-xs text-slate-500 mt-2 truncate"
+            className="text-[11px] sm:text-xs text-slate-500 mt-1.5 sm:mt-2 line-clamp-2 sm:truncate"
             title={`รายรับใหม่: ฿${fmtCompact(incData.newIncomeTotal)}${incData.rolloverFromPrevMonth > 0 ? ` · ยกมาจาก ${incData.rolloverSourceMonth}: +฿${fmtCompact(incData.rolloverFromPrevMonth)}` : ''} · รอบ 14: ฿${fmtCompact(incData.salary)} - กองทุนสำรองฯ ฿${fmtCompact(incData.effectiveProvidentFund)} = ฿${fmtCompact(incData.salaryNet14)} · รอบ 29: ฿${fmtCompact(incData.salary29)} - ปกส. ฿${fmtCompact(incData.effectiveSocialSecurity)} = ฿${fmtCompact(incData.salaryNet29)}`}
           >
             {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
@@ -637,106 +649,106 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Total Expense */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-heading font-medium text-slate-500">
+        <div className="bg-white rounded-xl p-3.5 sm:p-5 border border-slate-200 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-heading font-medium text-slate-500 truncate">
               รายจ่ายรวม · {m}
             </span>
             <span
-              className={`inline-flex items-center gap-1 text-xs font-heading font-semibold ${
+              className={`inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-heading font-semibold shrink-0 ${
                 expPct > 100 ? 'text-orange-700' : 'text-[#0F766E]'
               }`}
             >
               {expPct > 100 ? (
-                <AlertTriangle className="w-3.5 h-3.5" />
+                <AlertTriangle className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               )}
-              {expPct.toFixed(1)}%
+              {expPct.toFixed(0)}%
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-num font-bold text-slate-900 mt-2">
+          <div className="text-lg sm:text-2xl xl:text-3xl font-num font-bold text-slate-900 mt-1.5 sm:mt-2">
             ฿{fmt(totalExpense)}
           </div>
-          <div className="text-xs text-slate-500 mt-2">
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-1.5 sm:mt-2 line-clamp-2">
             {carryOverTotal > 0 ? (
               <span className="text-amber-700 font-medium">
                 รวมค้างจ่ายยกมา ฿{fmt(carryOverTotal)} ({carryOverExps.length} รายการ)
               </span>
             ) : (
-              <span>สัดส่วนเทียบกับรายรับทั้งหมดในเดือนนี้</span>
+              <span>สัดส่วนเทียบรายรับเดือนนี้</span>
             )}
           </div>
         </div>
 
         {/* Actual Monthly Remaining Cash */}
         <div
-          className={`rounded-xl p-5 border ${
+          className={`rounded-xl p-3.5 sm:p-5 border flex flex-col justify-between ${
             effectiveRemaining < 0
               ? 'bg-orange-50/50 border-orange-300'
               : 'bg-[#E6F3F2]/55 border-[#006A63]/35'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1.5">
             <span
-              className={`text-xs font-heading font-semibold ${
+              className={`text-[11px] sm:text-xs font-heading font-semibold truncate ${
                 effectiveRemaining < 0 ? 'text-orange-800' : 'text-[#006A63]'
               }`}
             >
-              เงินเหลือใช้จริง · {m}
+              เหลือใช้จริง · {m}
             </span>
             <span
-              className={`inline-flex items-center gap-1 text-xs font-heading font-semibold ${
+              className={`inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-heading font-semibold shrink-0 ${
                 effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#0F766E]'
               }`}
             >
               {effectiveRemaining < 0 ? (
                 <>
-                  <TrendingDown className="w-3.5 h-3.5" />
+                  <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>ติดลบ</span>
                 </>
               ) : (
                 <>
-                  <TrendingUp className="w-3.5 h-3.5" />
-                  <span>เหลือใช้</span>
+                  <TrendingUp className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span>เหลือ</span>
                 </>
               )}
             </span>
           </div>
           <div
-            className={`text-2xl sm:text-3xl font-num font-bold mt-2 ${
+            className={`text-lg sm:text-2xl xl:text-3xl font-num font-bold mt-1.5 sm:mt-2 ${
               effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#0F766E]'
             }`}
           >
             {effectiveRemaining < 0 ? '-฿' : '+฿'}
             {fmt(Math.abs(effectiveRemaining))}
           </div>
-          <div className="text-xs font-num text-slate-500 mt-2">
+          <div className="text-[11px] sm:text-xs font-num text-slate-500 mt-1.5 sm:mt-2 line-clamp-2">
             {incData.manualActualRemaining !== null
-              ? `ระบุยอดเอง · คำนวณในระบบ ฿${fmt(net)}`
-              : `ในมือตอนนี้ (หักที่จ่ายแล้ว): ${cashInHandNow < 0 ? '-฿' : '฿'}${fmt(Math.abs(cashInHandNow))}`}
+              ? `ระบุยอดเอง · ในระบบ ฿${fmt(net)}`
+              : `ในมือตอนนี้: ${cashInHandNow < 0 ? '-฿' : '฿'}${fmt(Math.abs(cashInHandNow))}`}
           </div>
         </div>
 
         {/* Payment Checklist Status */}
-        <div className="bg-white rounded-xl p-5 border border-slate-200">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-heading font-medium text-slate-500">
+        <div className="bg-white rounded-xl p-3.5 sm:p-5 border border-slate-200 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] sm:text-xs font-heading font-medium text-slate-500 truncate">
               สถานะชำระบิล
             </span>
             <button
               type="button"
               onClick={onSwitchToTransactions}
-              className="inline-flex items-center gap-1 text-xs text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap"
+              className="inline-flex items-center gap-0.5 text-[11px] sm:text-xs text-[#006A63] hover:underline font-heading font-medium whitespace-nowrap shrink-0"
             >
-              <span>ดูรายการ</span>
+              <span>ดูทั้งหมด</span>
               <ArrowRight className="w-3 h-3" />
             </button>
           </div>
-          <div className="text-2xl sm:text-3xl font-num font-bold text-[#006A63] mt-2">
+          <div className="text-lg sm:text-2xl xl:text-3xl font-num font-bold text-[#006A63] mt-1.5 sm:mt-2">
             {paidExps.length} / {exps.length}
           </div>
-          <div className="text-xs text-slate-500 mt-2">
+          <div className="text-[11px] sm:text-xs text-slate-500 mt-1.5 sm:mt-2 truncate">
             รอชำระอีก ฿{fmt(unpaidTotal)}
           </div>
         </div>
@@ -755,9 +767,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       />
 
       {/* Focus Row: Proportion Audit (left) + Quick Unpaid Bills Checklist (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Proportion Audit Strip */}
-        <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
+        <div className="lg:col-span-7 bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -774,12 +786,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="flex flex-wrap items-center gap-2 self-stretch sm:self-auto">
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg flex-1 sm:flex-none">
                 <button
                   type="button"
                   onClick={() => setProportionBasis('income')}
-                  className={`px-2.5 py-1 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
+                  className={`flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
                     proportionBasis === 'income'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -790,7 +802,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setProportionBasis('expense')}
-                  className={`px-2.5 py-1 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
+                  className={`flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 text-xs font-heading font-medium rounded-md whitespace-nowrap transition ${
                     proportionBasis === 'expense'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -803,7 +815,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsEditingPct((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-heading font-semibold rounded-lg border whitespace-nowrap transition ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[38px] sm:min-h-0 text-xs font-heading font-semibold rounded-lg border whitespace-nowrap transition ${
                   isEditingPct
                     ? 'bg-[#006A63] text-white border-[#006A63]'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
@@ -863,13 +875,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="flex items-center gap-1">
                       <input
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         max="100"
                         step="1"
                         value={draftPct[item.key]}
                         onChange={(e) => handleDraftPctChange(item.key, e.target.value)}
                         onBlur={() => handleDraftPctBlur(item.key)}
-                        className="w-full bg-white border border-slate-300 rounded-md px-2 py-1 text-sm font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                        className="w-full min-h-[40px] sm:min-h-0 bg-white border border-slate-300 rounded-md px-2 py-1 text-base sm:text-sm font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
                       />
                       <span className="text-xs font-num font-semibold text-slate-500 shrink-0">
                         %
@@ -956,7 +969,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Unpaid Bills Quick Checklist */}
-        <div className="lg:col-span-5 bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+        <div className="lg:col-span-5 bg-white rounded-xl p-4 sm:p-6 border border-slate-200">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div>
               <h2 className="text-base font-heading font-bold text-slate-900">
@@ -976,11 +989,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ชำระครบทุกรายการในเดือนนี้แล้ว
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-[300px] overflow-y-auto pr-1">
+            <div className="divide-y divide-slate-100 max-h-[320px] overflow-y-auto pr-1">
               {unpaidExps.map((item) => (
                 <label
                   key={item.carryOverKey || `${item.id}::${item.sourceMonth || m}`}
-                  className={`flex items-center justify-between py-2.5 px-2 hover:bg-slate-50 rounded-lg cursor-pointer transition gap-3 ${
+                  className={`flex items-center justify-between py-2.5 min-h-[44px] px-2 hover:bg-slate-50 rounded-lg cursor-pointer transition gap-3 ${
                     item.isCarryOver ? 'bg-amber-50/45' : ''
                   }`}
                 >
@@ -989,7 +1002,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       type="checkbox"
                       checked={false}
                       onChange={() => onTogglePaid(item.id, item.sourceMonth)}
-                      className="w-4 h-4 accent-[#006A63] rounded cursor-pointer shrink-0"
+                      className="w-5 h-5 sm:w-4 sm:h-4 accent-[#006A63] rounded cursor-pointer shrink-0"
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1023,7 +1036,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={onSwitchToTransactions}
-              className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap"
+              className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap py-1"
             >
               <span>จัดการรับ-จ่ายทั้งหมด</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1038,11 +1051,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
             วิเคราะห์เชิงลึก
           </h2>
-          <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
+          <div className="flex sm:inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl w-full sm:w-auto overflow-x-auto">
             <button
               type="button"
               onClick={() => setAnalyticsTab('overview')}
-              className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+              className={`px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
                 analyticsTab === 'overview'
                   ? 'bg-[#006A63] text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1053,7 +1066,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setAnalyticsTab('budget')}
-              className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+              className={`px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
                 analyticsTab === 'budget'
                   ? 'bg-[#006A63] text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1064,7 +1077,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => setAnalyticsTab('cards')}
-              className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+              className={`px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
                 analyticsTab === 'cards'
                   ? 'bg-[#006A63] text-white'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1077,8 +1090,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Analytics Tab 1: Monthly Net Comparison & Trend Chart */}
         {analyticsTab === 'overview' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
+          <div className="space-y-4 sm:space-y-6">
+            <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                   <h3 className="text-base font-heading font-bold text-slate-900">
@@ -1322,8 +1335,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Monthly Income vs Expense & Net Cashflow Chart */}
-            <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-              <div className="mb-4">
+            <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200">
+              <div className="mb-3 sm:mb-4">
                 <h3 className="text-base font-heading font-bold text-slate-900">
                   กราฟแนวโน้มรายรับ-รายจ่าย และกระแสเงินสดสุทธิ
                 </h3>
@@ -1331,25 +1344,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   อัปเดตอัตโนมัติแบบเรียลไทม์ตามรายการรับ-จ่ายที่คุณบันทึก
                 </p>
               </div>
-              <div className="h-72 w-full">
+              <div className="h-56 sm:h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
                     data={monthlyTrendData}
-                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                    margin={{
+                      top: 10,
+                      right: isCompactViewport ? 6 : 12,
+                      left: isCompactViewport ? -12 : 0,
+                      bottom: 0,
+                    }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis
                       dataKey="month"
-                      tick={{ fontSize: 12, fill: '#475569', fontFamily: 'Prompt' }}
+                      interval={
+                        isCompactViewport && monthlyTrendData.length > 7
+                          ? 'preserveStartEnd'
+                          : 0
+                      }
+                      tick={{
+                        fontSize: isCompactViewport ? 10 : 12,
+                        fill: '#475569',
+                        fontFamily: 'Prompt',
+                      }}
                       axisLine={{ stroke: '#CBD5E1' }}
                       tickLine={false}
                     />
                     <YAxis
                       tickFormatter={(v) => `฿${(Number(v) / 1000).toFixed(0)}k`}
-                      tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'JetBrains Mono' }}
+                      tick={{
+                        fontSize: isCompactViewport ? 10 : 11,
+                        fill: '#64748B',
+                        fontFamily: 'JetBrains Mono',
+                      }}
                       axisLine={false}
                       tickLine={false}
-                      width={56}
+                      width={isCompactViewport ? 44 : 56}
                     />
                     <Tooltip
                       formatter={(value: any, name: any) => [
@@ -1365,27 +1396,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       }}
                     />
                     <Legend
-                      wrapperStyle={{ fontSize: '12px', fontFamily: 'Prompt, sans-serif' }}
+                      wrapperStyle={{
+                        fontSize: isCompactViewport ? '11px' : '12px',
+                        fontFamily: 'Prompt, sans-serif',
+                      }}
                     />
                     <ReferenceLine y={0} stroke="#94A3B8" strokeDasharray="4 4" />
                     <Bar
                       dataKey="รายรับ"
                       fill="#006A63"
                       radius={[4, 4, 0, 0]}
-                      maxBarSize={32}
+                      maxBarSize={isCompactViewport ? 22 : 32}
                     />
                     <Bar
                       dataKey="รายจ่าย"
                       fill="#F59E0B"
                       radius={[4, 4, 0, 0]}
-                      maxBarSize={32}
+                      maxBarSize={isCompactViewport ? 22 : 32}
                     />
                     <Line
                       type="monotone"
                       dataKey="กระแสเงินสดสุทธิ"
                       stroke="#0F172A"
                       strokeWidth={2.5}
-                      dot={{ r: 4, fill: '#0F172A', strokeWidth: 2, stroke: '#fff' }}
+                      dot={{ r: isCompactViewport ? 3 : 4, fill: '#0F172A', strokeWidth: 2, stroke: '#fff' }}
                       activeDot={{ r: 6 }}
                     />
                   </ComposedChart>
@@ -1397,9 +1431,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Analytics Tab 2: 40-30-20-10 Deep Dive & Recovery Plan */}
         {analyticsTab === 'budget' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
             {/* Left: Target vs Actual Bar Chart + Breakdown Table */}
-            <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-5">
+            <div className="lg:col-span-7 bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4 sm:space-y-5">
               <div>
                 <h3 className="text-base font-heading font-bold text-slate-900">
                   สัดส่วนงบประมาณจริง vs สูตร {formulaLabel}
@@ -1409,25 +1443,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </p>
               </div>
 
-              <div className="h-56 w-full">
+              <div className="h-52 sm:h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
                     data={targetVsActualData}
-                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                    margin={{
+                      top: 8,
+                      right: isCompactViewport ? 4 : 8,
+                      left: isCompactViewport ? -12 : 0,
+                      bottom: 0,
+                    }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis
                       dataKey="name"
-                      tick={{ fontSize: 11, fill: '#475569', fontFamily: 'Prompt' }}
+                      tick={{
+                        fontSize: isCompactViewport ? 10 : 11,
+                        fill: '#475569',
+                        fontFamily: 'Prompt',
+                      }}
                       axisLine={{ stroke: '#CBD5E1' }}
                       tickLine={false}
                     />
                     <YAxis
                       tickFormatter={(v) => `฿${(Number(v) / 1000).toFixed(0)}k`}
-                      tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'JetBrains Mono' }}
+                      tick={{
+                        fontSize: isCompactViewport ? 10 : 11,
+                        fill: '#64748B',
+                        fontFamily: 'JetBrains Mono',
+                      }}
                       axisLine={false}
                       tickLine={false}
-                      width={52}
+                      width={isCompactViewport ? 44 : 52}
                     />
                     <Tooltip
                       content={({ active, payload, label }: any) => {
@@ -1511,7 +1558,102 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </ResponsiveContainer>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 overflow-x-auto">
+              {/* Mobile Category Breakdown List */}
+              <div className="md:hidden pt-2 border-t border-slate-100 divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+                {categoryBreakdown.map((cat) => (
+                  <div key={cat.name} className="p-3.5 bg-white space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-heading font-semibold text-slate-900">
+                          {cat.name}
+                        </div>
+                        {cat.key === 'debt' && blueCardFuelInMonth > 0 && (
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            รวมค่าน้ำมันเข้าบัตรบรูการ์ด ฿{fmtCompact(blueCardFuelInMonth)}
+                          </div>
+                        )}
+                      </div>
+                      <span className="shrink-0">
+                        {cat.isGood ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#0F766E]">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>ตามเกณฑ์</span>
+                          </span>
+                        ) : cat.isSavings ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-amber-700">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>ต่ำกว่าเป้า</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-heading font-medium text-orange-700">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>เกินงบ</span>
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div>
+                        <span className="block text-[11px] font-heading text-slate-500">
+                          เป้าหมาย
+                        </span>
+                        <span className="font-num font-medium text-slate-700">
+                          ฿{fmt(cat.targetAmt)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[11px] font-heading text-slate-500">
+                          ใช้จริง
+                        </span>
+                        <span className="font-num font-semibold text-slate-900">
+                          ฿{fmt(cat.actual)}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="block text-[11px] font-heading text-slate-500">
+                          ส่วนต่าง
+                        </span>
+                        <span
+                          className={`font-num font-semibold ${
+                            cat.diff >= 0 ? 'text-[#0F766E]' : 'text-orange-700'
+                          }`}
+                        >
+                          {cat.diff >= 0 ? '+' : '-'}฿{fmt(Math.abs(cat.diff))}
+                        </span>
+                      </div>
+                    </div>
+
+                    {cat.key === 'essential' && (
+                      <div className="pt-2 border-t border-slate-100 space-y-1">
+                        {essentialSubBreakdown.items.map((sub) => (
+                          <div
+                            key={sub.key}
+                            className="flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <span className="inline-flex items-center gap-1.5 text-slate-600">
+                              <span
+                                className="w-2 h-2 rounded-xs shrink-0"
+                                style={{ backgroundColor: sub.color }}
+                              />
+                              <span>{sub.key}</span>
+                            </span>
+                            <span className="font-num text-slate-700">
+                              ฿{fmt(sub.amount)}{' '}
+                              <span className="text-slate-400">
+                                ({sub.shareOfEssential.toFixed(0)}%)
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Category Breakdown Table */}
+              <div className="hidden md:block pt-2 border-t border-slate-100 overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="text-xs font-heading text-slate-500 border-b border-slate-200">
@@ -1748,7 +1890,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Analytics Tab 3: Credit Cards Portfolio Overview */}
         {analyticsTab === 'cards' && (
-          <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200 space-y-4">
+          <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2">
@@ -1765,7 +1907,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={onSwitchToCards}
-                  className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[#006A63] hover:underline self-start sm:self-auto whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 text-xs font-heading font-semibold text-[#006A63] hover:underline self-start sm:self-auto whitespace-nowrap shrink-0 py-1"
                 >
                   <span>จัดการบัตรเครดิตทั้งหมด</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1773,7 +1915,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+            <div className="grid grid-cols-2 lg:grid-cols-4 border border-slate-200 rounded-lg overflow-hidden divide-x divide-slate-200 [&>*:nth-child(n+3)]:border-t lg:[&>*:nth-child(n+3)]:border-t-0">
               <div className="p-3.5 sm:p-4 bg-slate-50/60">
                 <div className="text-[11px] font-heading font-medium text-slate-500">
                   วงเงินรวม ({cardOverview.metrics.length} บัตร)

@@ -2731,7 +2731,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F4F7F6] text-slate-800">
       {/* Top Bar: 3-zone single-row contract */}
       <header className="bg-[#006A63] text-white border-b border-[#004D48] sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 sm:gap-8">
           {/* Zone 1: Single-line Brand Title */}
           <span className="text-base sm:text-lg font-heading font-bold tracking-tight whitespace-nowrap shrink-0">
             วางแผนการเงิน
@@ -2786,15 +2786,16 @@ export default function App() {
           </nav>
 
           {/* Zone 3: 1 Primary Google Auth / Sheets Action */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
             {isRestoringAuth ? (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 text-xs font-heading font-medium text-teal-50 whitespace-nowrap">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>กำลังเชื่อมต่ออัตโนมัติ...</span>
+              <div className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white/15 text-xs font-heading font-medium text-teal-50 whitespace-nowrap">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span className="hidden sm:inline">กำลังเชื่อมต่ออัตโนมัติ...</span>
+                <span className="sm:hidden">กำลังเชื่อมต่อ...</span>
               </div>
             ) : needsAuth ? (
               user || getStoredUserProfile() ? (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <span className="hidden md:inline text-xs text-teal-100 whitespace-nowrap max-w-[160px] truncate">
                     {user?.displayName ||
                       user?.email ||
@@ -2806,7 +2807,7 @@ export default function App() {
                     onClick={handleLogin}
                     disabled={isLoggingIn}
                     title="ต่ออายุการเชื่อมต่อ Google Sheet ใน 1 คลิก"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-heading font-semibold whitespace-nowrap shrink-0 transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] sm:min-h-0 rounded-lg bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-heading font-semibold whitespace-nowrap shrink-0 transition disabled:opacity-50"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`}
@@ -2819,7 +2820,7 @@ export default function App() {
                     type="button"
                     onClick={handleLogout}
                     title="ออกจากระบบ Google"
-                    className="inline-flex items-center p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0 transition"
+                    className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0 transition"
                     aria-label="ออกจากระบบ"
                   >
                     <LogOut className="w-3.5 h-3.5" />
@@ -2833,7 +2834,7 @@ export default function App() {
                 />
               )
             ) : (
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 sm:gap-2.5">
                 <span className="hidden md:inline text-xs text-teal-100 whitespace-nowrap max-w-[160px] truncate">
                   {user?.displayName ||
                     user?.email ||
@@ -2844,7 +2845,7 @@ export default function App() {
                   type="button"
                   onClick={handleLogout}
                   title="ออกจากระบบ Google"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-heading font-medium text-white whitespace-nowrap shrink-0 transition"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] sm:min-h-0 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-heading font-medium text-white whitespace-nowrap shrink-0 transition"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>ออกจากระบบ</span>
@@ -2857,16 +2858,18 @@ export default function App() {
 
       {/* Streamlined Workspace Toolbar (Month + Quick Add + Unified Sync Popover) */}
       <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-2.5">
           {/* Left: Month & Quick Add Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5">
-              <Calendar className="w-4 h-4 text-[#006A63]" />
-              <span className="text-xs font-heading text-slate-600">เดือน:</span>
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto">
+            <div className="flex items-center justify-between sm:justify-start gap-2 bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 min-h-[40px] sm:min-h-0">
+              <div className="inline-flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-[#006A63] shrink-0" />
+                <span className="text-xs font-heading text-slate-600">เดือน:</span>
+              </div>
               <select
                 value={state.activeMonth}
                 onChange={(e) => handleMonthChange(e.target.value)}
-                className="bg-transparent text-slate-900 font-heading font-semibold text-sm focus:outline-none cursor-pointer"
+                className="bg-transparent text-slate-900 font-heading font-semibold text-base sm:text-sm focus:outline-none cursor-pointer"
               >
                 {state.months.map((mon) => (
                   <option key={mon} value={mon}>
@@ -2876,51 +2879,53 @@ export default function App() {
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsAddMonthModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-heading font-medium text-slate-700 whitespace-nowrap transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>เพิ่มเดือน</span>
-            </button>
+            <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAddMonthModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-heading font-medium text-slate-700 whitespace-nowrap transition"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>เพิ่มเดือน</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsIncomeModalOpen(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-heading font-semibold whitespace-nowrap transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>รายรับ</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsIncomeModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-heading font-semibold whitespace-nowrap transition"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>รายรับ</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsExpenseModalOpen(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-heading font-semibold whitespace-nowrap transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>รายจ่าย</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsExpenseModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-heading font-semibold whitespace-nowrap transition"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>รายจ่าย</span>
+              </button>
+            </div>
           </div>
 
           {/* Right: Unified Google Sheets Sync & Tools Popover */}
-          <div className="flex flex-wrap items-center gap-2 relative" ref={toolsMenuRef}>
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 relative w-full sm:w-auto" ref={toolsMenuRef}>
             {isRestoringAuth ? (
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-heading text-slate-700">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[40px] sm:min-h-0 w-full sm:w-auto rounded-lg border border-slate-200 bg-slate-50 text-xs font-heading text-slate-700">
                 <RefreshCw className="w-3.5 h-3.5 text-[#006A63] animate-spin shrink-0" />
-                <span>
+                <span className="truncate">
                   {savedSheetPref?.spreadsheetTitle
                     ? `กำลังเชื่อม ${savedSheetPref.spreadsheetTitle}...`
                     : 'กำลังเชื่อมต่อ Google Sheet...'}
                 </span>
               </div>
             ) : needsAuth ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <div className="flex items-center justify-between sm:justify-end gap-2 text-xs text-slate-600 w-full sm:w-auto">
                 {savedSheetPref && (
-                  <span className="inline-flex items-center gap-1.5 text-slate-700 font-heading">
+                  <span className="inline-flex items-center gap-1.5 text-slate-700 font-heading min-w-0">
                     <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
-                    <span className="max-w-[160px] truncate">
+                    <span className="max-w-[120px] sm:max-w-[160px] truncate">
                       {savedSheetPref.spreadsheetTitle || 'Google Sheets'}
                     </span>
                     {savedSheetPref.lastSyncedAt && (
@@ -2929,34 +2934,36 @@ export default function App() {
                       </span>
                     )}
                     {hasPendingSync && (
-                      <span className="text-[11px] font-heading font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap">
-                        มีข้อมูลรอซิงก์
+                      <span className="text-[11px] font-heading font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap shrink-0">
+                        รอซิงก์
                       </span>
                     )}
                   </span>
                 )}
-                <GoogleSignInButton
-                  onClick={handleLogin}
-                  disabled={isLoggingIn}
-                  label={
-                    isLoggingIn
-                      ? 'กำลังเชื่อมต่อ...'
-                      : savedSheetPref
-                      ? 'เชื่อมต่อ Sheet ต่อ'
-                      : 'เชื่อมต่อ Google'
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={() => setIsToolsMenuOpen((o) => !o)}
-                  aria-label="เมนูเพิ่มเติม"
-                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
-                >
-                  <MoreVertical className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <GoogleSignInButton
+                    onClick={handleLogin}
+                    disabled={isLoggingIn}
+                    label={
+                      isLoggingIn
+                        ? 'กำลังเชื่อมต่อ...'
+                        : savedSheetPref
+                        ? 'เชื่อมต่อ Sheet ต่อ'
+                        : 'เชื่อมต่อ Google'
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsToolsMenuOpen((o) => !o)}
+                    aria-label="เมนูเพิ่มเติม"
+                    className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
+                  >
+                    <MoreVertical className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ) : !sheetConn ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
                 {savedSheetPref ? (
                   <>
                     <button
@@ -2974,12 +2981,12 @@ export default function App() {
                         );
                       }}
                       disabled={isSyncing}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition disabled:opacity-50"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[40px] sm:min-h-0 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition disabled:opacity-50 min-w-0"
                     >
                       <RefreshCw
-                        className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                        className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`}
                       />
-                      <span>
+                      <span className="truncate">
                         {isSyncing
                           ? 'กำลังเชื่อมต่อ...'
                           : `เชื่อมต่อ ${savedSheetPref.spreadsheetTitle || 'Sheet'}`}
@@ -2995,9 +3002,9 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsSheetsModalOpen(true)}
-                    className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-1.5 min-h-[40px] sm:min-h-0 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold whitespace-nowrap transition"
                   >
-                    <FileSpreadsheet className="w-4 h-4" />
+                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
                     <span>เลือก / สร้าง Google Sheet</span>
                   </button>
                 )}
@@ -3005,7 +3012,7 @@ export default function App() {
                   type="button"
                   onClick={() => setIsToolsMenuOpen((o) => !o)}
                   aria-label="เมนูจัดการไฟล์และข้อมูล"
-                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition shrink-0"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
@@ -3014,36 +3021,40 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsToolsMenuOpen((o) => !o)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-heading text-slate-800 whitespace-nowrap transition"
+                className="w-full sm:w-auto inline-flex items-center justify-between sm:justify-start gap-2 px-3 py-1.5 min-h-[40px] sm:min-h-0 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-heading text-slate-800 whitespace-nowrap transition"
                 title={`จัดการไฟล์ ${sheetConn.spreadsheetTitle} และซิงก์ข้อมูล`}
               >
-                {isAutoSaving || isSyncing ? (
-                  <RefreshCw className="w-3.5 h-3.5 text-[#006A63] animate-spin shrink-0" />
-                ) : (
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
-                )}
-                <span className="font-semibold max-w-[140px] sm:max-w-[190px] truncate">
-                  {sheetConn.spreadsheetTitle}
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  {isAutoSaving || isSyncing ? (
+                    <RefreshCw className="w-3.5 h-3.5 text-[#006A63] animate-spin shrink-0" />
+                  ) : (
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
+                  )}
+                  <span className="font-semibold truncate max-w-[190px]">
+                    {sheetConn.spreadsheetTitle}
+                  </span>
                 </span>
-                <span className="hidden sm:inline text-slate-500 font-sans">
-                  ·{' '}
-                  {isAutoSaving
-                    ? 'กำลังบันทึก...'
-                    : isSyncing
-                    ? 'กำลังซิงก์...'
-                    : sheetConn.lastSyncedAt
-                    ? `ล่าสุด ${sheetConn.lastSyncedAt}`
-                    : sheetConn.autoSave ?? true
-                    ? 'บันทึกอัตโนมัติ'
-                    : 'ซิงก์พร้อมใช้'}
+                <span className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="text-slate-500 font-sans">
+                    <span className="hidden sm:inline">· </span>
+                    {isAutoSaving
+                      ? 'กำลังบันทึก...'
+                      : isSyncing
+                      ? 'กำลังซิงก์...'
+                      : sheetConn.lastSyncedAt
+                      ? `ล่าสุด ${sheetConn.lastSyncedAt}`
+                      : sheetConn.autoSave ?? true
+                      ? 'บันทึกอัตโนมัติ'
+                      : 'ซิงก์พร้อมใช้'}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               </button>
             )}
 
             {/* Dropdown Popover Menu */}
             {isToolsMenuOpen && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl border border-slate-200 shadow-lg p-2 z-40 space-y-1">
+              <div className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] max-w-[18rem] sm:w-72 bg-white rounded-xl border border-slate-200 shadow-lg p-2 z-40 space-y-1">
                 {sheetConn && (
                   <>
                     <div className="px-2.5 py-2 border-b border-slate-100 mb-1">
@@ -3067,7 +3078,7 @@ export default function App() {
                         setConfirmAction({ type: 'push-to-sheet' });
                       }}
                       disabled={isSyncing || isAutoSaving}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-[#E6F3F2] hover:text-[#006A63] transition disabled:opacity-50"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2.5 sm:py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-[#E6F3F2] hover:text-[#006A63] transition disabled:opacity-50"
                     >
                       <UploadCloud className="w-4 h-4 text-[#006A63] shrink-0" />
                       <span>บันทึกข้อมูลเข้า Google Sheet</span>
@@ -3084,7 +3095,7 @@ export default function App() {
                         );
                       }}
                       disabled={isSyncing || isAutoSaving}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-slate-100 transition disabled:opacity-50"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2.5 sm:py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-slate-100 transition disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`w-4 h-4 text-slate-600 shrink-0 ${
@@ -3094,7 +3105,7 @@ export default function App() {
                       <span>ดึงข้อมูลล่าสุดจาก Sheet</span>
                     </button>
 
-                    <label className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-heading text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <label className="w-full flex items-center justify-between gap-2 px-2.5 py-2.5 sm:py-2 rounded-lg text-xs font-heading text-slate-700 hover:bg-slate-50 cursor-pointer">
                       <span>บันทึกอัตโนมัติเมื่อแก้ไข</span>
                       <input
                         type="checkbox"
@@ -3105,7 +3116,7 @@ export default function App() {
                             prev ? { ...prev, autoSave: enabled } : prev
                           );
                         }}
-                        className="w-3.5 h-3.5 accent-[#006A63] rounded"
+                        className="w-4 h-4 sm:w-3.5 sm:h-3.5 accent-[#006A63] rounded"
                       />
                     </label>
                   </>
@@ -3118,7 +3129,7 @@ export default function App() {
                       setIsToolsMenuOpen(false);
                       setIsSheetsModalOpen(true);
                     }}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-slate-100 transition"
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2.5 sm:py-2 rounded-lg text-left text-xs font-heading font-medium text-slate-800 hover:bg-slate-100 transition"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-[#006A63] shrink-0" />
                     <span>
@@ -3137,7 +3148,7 @@ export default function App() {
                     setIsToolsMenuOpen(false);
                     setConfirmAction({ type: 'reset' });
                   }}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-heading font-medium text-rose-700 hover:bg-rose-50 transition"
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2.5 sm:py-2 rounded-lg text-left text-xs font-heading font-medium text-rose-700 hover:bg-rose-50 transition"
                 >
                   <RotateCcw className="w-4 h-4 shrink-0" />
                   <span>คืนค่าข้อมูลเริ่มต้น (รีเซ็ต)</span>
@@ -3150,10 +3161,10 @@ export default function App() {
 
       {/* Auto-Month Calendar Transition Banner */}
       {autoMonthNotice && (
-        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/25 text-xs sm:text-sm text-[#004D48]">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#006A63] shrink-0" />
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 px-3.5 sm:px-4 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/25 text-xs sm:text-sm text-[#004D48]">
+            <div className="flex items-start sm:items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#006A63] shrink-0 mt-0.5 sm:mt-0" />
               <span>
                 ขึ้นเดือนใหม่ตามปฏิทินจริงแล้ว · ระบบเปลี่ยนเป็น{' '}
                 <strong className="font-heading font-bold">
@@ -3164,18 +3175,18 @@ export default function App() {
                   : 'ให้อัตโนมัติ'}
               </span>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center justify-end gap-3 shrink-0">
               <button
                 type="button"
                 onClick={handleRevertAutoMonth}
-                className="px-2.5 py-1 rounded-md bg-white border border-[#006A63]/30 hover:bg-teal-50 text-xs font-heading font-semibold text-[#006A63] transition"
+                className="px-3 py-1.5 sm:py-1 rounded-md bg-white border border-[#006A63]/30 hover:bg-teal-50 text-xs font-heading font-semibold text-[#006A63] transition"
               >
                 ย้อนกลับไป {autoMonthNotice.previousMonth}
               </button>
               <button
                 type="button"
                 onClick={() => setAutoMonthNotice(null)}
-                className="text-xs font-heading font-semibold hover:underline"
+                className="px-2 py-1 text-xs font-heading font-semibold hover:underline"
               >
                 ปิด
               </button>
@@ -3186,25 +3197,25 @@ export default function App() {
 
       {/* Sync Feedback / Error Strip */}
       {(syncError || syncBannerMsg) && (
-        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4">
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4">
           {syncError ? (
-            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-orange-50 border border-orange-200 text-xs sm:text-sm text-orange-800">
+            <div className="flex items-center justify-between gap-3 px-3.5 sm:px-4 py-2.5 rounded-lg bg-orange-50 border border-orange-200 text-xs sm:text-sm text-orange-800">
               <span>{syncError}</span>
               <button
                 type="button"
                 onClick={() => setSyncError(null)}
-                className="text-xs font-heading font-semibold hover:underline shrink-0"
+                className="px-2 py-1 text-xs font-heading font-semibold hover:underline shrink-0"
               >
                 ปิด
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 text-xs sm:text-sm text-[#004D48]">
+            <div className="flex items-center justify-between gap-3 px-3.5 sm:px-4 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 text-xs sm:text-sm text-[#004D48]">
               <span>{syncBannerMsg}</span>
               <button
                 type="button"
                 onClick={() => setSyncBannerMsg(null)}
-                className="text-xs font-heading font-semibold hover:underline shrink-0"
+                className="px-2 py-1 text-xs font-heading font-semibold hover:underline shrink-0"
               >
                 ปิด
               </button>
@@ -3214,7 +3225,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 sm:pb-6">
         {state.activeTab === 'dashboard' && (
           <DashboardView
             state={state}
@@ -3370,38 +3381,38 @@ export default function App() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="เมนูหลักมือถือ"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 py-1.5 flex items-center justify-around"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around gap-0.5"
       >
         <button
           type="button"
           onClick={() => handleTabChange('dashboard')}
-          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
             state.activeTab === 'dashboard'
               ? 'text-[#006A63] font-semibold'
               : 'text-slate-500'
           }`}
         >
-          <LayoutDashboard className="w-4 h-4" />
+          <LayoutDashboard className="w-4 h-4 shrink-0" />
           <span>ภาพรวม</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleTabChange('transactions')}
-          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
             state.activeTab === 'transactions'
               ? 'text-[#006A63] font-semibold'
               : 'text-slate-500'
           }`}
         >
-          <ListChecks className="w-4 h-4" />
+          <ListChecks className="w-4 h-4 shrink-0" />
           <span>รับ-จ่าย</span>
         </button>
 
         <button
           type="button"
           onClick={() => setIsExpenseModalOpen(true)}
-          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-heading font-bold whitespace-nowrap shadow-xs transition"
+          className="inline-flex items-center justify-center gap-1 min-h-[42px] px-3.5 py-2 mx-0.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-heading font-bold whitespace-nowrap shadow-xs transition shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>จ่าย</span>
@@ -3410,26 +3421,26 @@ export default function App() {
         <button
           type="button"
           onClick={() => handleTabChange('cards')}
-          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
             state.activeTab === 'cards'
               ? 'text-[#006A63] font-semibold'
               : 'text-slate-500'
           }`}
         >
-          <CreditCard className="w-4 h-4" />
+          <CreditCard className="w-4 h-4 shrink-0" />
           <span>บัตร {resolveCreditCards(state.creditCards).length} ใบ</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleTabChange('projection')}
-          className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
+          className={`flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1.5 py-1 rounded-lg text-[11px] font-heading whitespace-nowrap transition ${
             state.activeTab === 'projection'
               ? 'text-[#006A63] font-semibold'
               : 'text-slate-500'
           }`}
         >
-          <TrendingUp className="w-4 h-4" />
+          <TrendingUp className="w-4 h-4 shrink-0" />
           <span>แนวโน้ม</span>
         </button>
       </nav>

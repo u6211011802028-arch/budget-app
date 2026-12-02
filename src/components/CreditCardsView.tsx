@@ -115,6 +115,7 @@ const CardInlineNumberInput: React.FC<CardInlineNumberInputProps> = ({
     <input
       id={id}
       type="number"
+      inputMode="decimal"
       min="0"
       step="0.01"
       aria-label={ariaLabel}
@@ -166,6 +167,22 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     () => computeAllCreditCardMetrics(state),
     [state]
   );
+
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const handleChange = (e: MediaQueryListEvent) =>
+      setIsCompactViewport(e.matches);
+    setIsCompactViewport(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
 
   const [editingCardId, setEditingCardId] = useState<CreditCardId | null>(null);
   const [draftCardName, setDraftCardName] = useState('');
@@ -1053,10 +1070,10 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [cardSectionTab, setCardSectionTab] = useState<'cards' | 'analytics'>('cards');
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4 sm:space-y-6">
       {/* Summary Header Card */}
-      <div className="bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+      <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 sm:mb-5">
           <div>
             <h1 className="text-lg sm:text-xl font-heading font-bold text-slate-900">
               บัตรเครดิตและระยะเวลาปลดหนี้ ({cards.length} บัตร)
@@ -1065,11 +1082,11 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               เชื่อมโยงยอดจ่ายเดือน {m} · บันทึกรายการผ่อน 0% แยกแต่ละบัตร · บัตร 1–3 ใช้วงเงินร่วมกัน
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={openAddCardModal}
-              className="inline-flex items-center gap-1.5 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-semibold px-3 sm:px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>เพิ่มบัตรใหม่</span>
@@ -1077,24 +1094,24 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             <button
               type="button"
               onClick={openBatchModal}
-              className="inline-flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-heading text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-lg transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-heading text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-2 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap shrink-0"
             >
               <SlidersHorizontal className="w-4 h-4 text-[#006A63]" />
-              <span>ตั้งค่าทั้งหมด ({cards.length} บัตร)</span>
+              <span>ตั้งค่า ({cards.length} บัตร)</span>
             </button>
           </div>
         </div>
 
         {/* 4-Column Unboxed Hairline KPI Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-slate-100">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3.5 sm:pt-4 border-t border-slate-100">
           <div>
-            <div className="text-xs font-heading text-slate-500">
+            <div className="text-[11px] sm:text-xs font-heading text-slate-500">
               วงเงินรวมจริงทั้งหมด
             </div>
-            <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-0.5">
+            <div className="text-lg sm:text-2xl font-num font-bold text-slate-900 mt-0.5">
               ฿{fmt(summary.totalLimit)}
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
               ตั้งวงเงินแล้ว{' '}
               <span className="font-num font-semibold text-[#006A63]">
                 {summary.configuredCount}/{cards.length}
@@ -1104,13 +1121,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </div>
 
           <div>
-            <div className="text-xs font-heading text-slate-500">
+            <div className="text-[11px] sm:text-xs font-heading text-slate-500">
               ยอดที่ใช้ไปรวม
             </div>
-            <div className="text-xl sm:text-2xl font-num font-bold text-orange-700 mt-0.5">
+            <div className="text-lg sm:text-2xl font-num font-bold text-orange-700 mt-0.5">
               ฿{fmt(summary.totalUsed)}
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
               {summary.totalLimit > 0
                 ? `ใช้วงเงินรวม ${((summary.totalUsed / summary.totalLimit) * 100).toFixed(1)}%`
                 : `รวมยอดใช้ไป / ค้างชำระทั้ง ${cards.length} บัตร`}
@@ -1118,33 +1135,33 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </div>
 
           <div>
-            <div className="text-xs font-heading text-slate-500">
+            <div className="text-[11px] sm:text-xs font-heading text-slate-500">
               วงเงินคงเหลือใช้ได้รวม
             </div>
             <div
-              className={`text-xl sm:text-2xl font-num font-bold mt-0.5 ${
+              className={`text-lg sm:text-2xl font-num font-bold mt-0.5 ${
                 summary.totalAvailable < 0 ? 'text-rose-600' : 'text-[#006A63]'
               }`}
             >
               ฿{fmt(summary.totalAvailable)}
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">
+            <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
               {summary.totalActiveInstallments > 0
                 ? `ติดผ่อนอยู่ ${summary.totalActiveInstallments} รายการ (฿${fmtCompact(summary.totalInstallmentsMonthly)}/ด.)`
                 : summary.configuredCount > 0
                 ? 'หักลบวงเงินร่วม 1–3 และบัตรอื่นๆ แล้ว'
-                : 'กด "ตั้งค่าทั้งหมด" เพื่อใส่วงเงินบัตร'}
+                : 'กด "ตั้งค่า" เพื่อใส่วงเงินบัตร'}
             </div>
           </div>
 
           <div>
-            <div className="text-xs font-heading text-slate-500">
+            <div className="text-[11px] sm:text-xs font-heading text-slate-500">
               ยอดที่จ่ายในเดือน {m}
             </div>
-            <div className="text-xl sm:text-2xl font-num font-bold text-slate-900 mt-0.5">
+            <div className="text-lg sm:text-2xl font-num font-bold text-slate-900 mt-0.5">
               ฿{fmt(summary.monthDueTotal)}
             </div>
-            <div className="text-xs text-slate-500 mt-0.5 font-num">
+            <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 font-num">
               จ่ายแล้ว ฿{fmtCompact(summary.monthPaidTotal)} · รอจ่าย ฿
               {fmtCompact(summary.monthUnpaidTotal)}
             </div>
@@ -1200,7 +1217,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => openSingleEdit(summary.sharedMetrics[0])}
-                className="font-heading font-semibold text-[#006A63] hover:underline"
+                className="font-heading font-semibold text-[#006A63] hover:underline py-1 inline-flex items-center"
               >
                 แก้ไขวงเงินร่วม
               </button>
@@ -1211,11 +1228,11 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
 
       {/* Clean Section Switcher for Credit Cards */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
           <button
             type="button"
             onClick={() => setCardSectionTab('cards')}
-            className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+            className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg text-center transition ${
               cardSectionTab === 'cards'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -1226,20 +1243,20 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           <button
             type="button"
             onClick={() => setCardSectionTab('analytics')}
-            className={`px-3.5 py-1.5 text-xs font-heading font-semibold rounded-lg whitespace-nowrap transition ${
+            className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg text-center transition ${
               cardSectionTab === 'analytics'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            เปรียบเทียบวงเงิน & ตารางปลดหนี้
+            เปรียบเทียบ &amp; ตารางปลดหนี้
           </button>
         </div>
       </div>
 
-      {/* 6 Credit Cards Grid */}
+      {/* Credit Cards Grid */}
       {cardSectionTab === 'cards' && (
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
         {cardMetrics.map((cm, idx) => {
           const { card, linkedExpense } = cm;
           const isOverLimit =
@@ -1275,7 +1292,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               <div>
                 {/* Card Visual Header */}
                 <div
-                  className="px-5 py-4 text-white"
+                  className="px-4 py-3.5 sm:px-5 sm:py-4 text-white"
                   style={{ backgroundColor: card.accentColor }}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1331,7 +1348,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
 
                 {/* Card Figures */}
-                <div className="p-5 space-y-4">
+                <div className="p-4 sm:p-5 space-y-3.5 sm:space-y-4">
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <div className="text-[11px] font-heading text-slate-500">
@@ -1451,7 +1468,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         }
                         value={cm.generalUsedAmount}
                         onCommit={(val) => handleInlineUsedChange(card.id, val)}
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num font-semibold text-orange-700 bg-white focus:outline-none focus:border-[#006A63]"
+                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-orange-700 bg-white focus:outline-none focus:border-[#006A63]"
                       />
                       {cm.installmentsDeductedTotal > 0 && (
                         <div className="text-[10px] font-num text-slate-500 mt-1 leading-tight">
@@ -1475,7 +1492,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         onCommit={(val) =>
                           handleInlineMonthPaymentChange(card.id, val)
                         }
-                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num font-semibold text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
+                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
                       />
                     </div>
                   </div>
@@ -1538,14 +1555,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                                 <div className="text-xs font-num font-bold text-slate-900">
                                   ฿{fmt(inst.monthlyAmount)}/ด.
                                 </div>
-                                <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                                <div className="flex items-center justify-end gap-1 mt-1">
                                   {inst.remainingMonths > 0 && (
                                     <button
                                       type="button"
                                       onClick={() =>
                                         handleIncrementInstallmentPaid(cm, inst)
                                       }
-                                      className="text-[10px] font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap"
+                                      className="text-[11px] font-heading font-semibold text-[#006A63] bg-[#E6F3F2]/70 sm:bg-transparent hover:underline px-2 py-1 rounded whitespace-nowrap"
                                       title="บันทึกว่าผ่อนเพิ่มแล้ว 1 งวด"
                                     >
                                       +1 งวด
@@ -1554,20 +1571,20 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => openEditInstallment(cm, inst)}
-                                    className="text-slate-400 hover:text-slate-700 p-0.5"
+                                    className="text-slate-400 hover:text-slate-700 p-1.5 rounded hover:bg-slate-100"
                                     aria-label={`แก้ไขรายการผ่อน ${inst.itemName}`}
                                   >
-                                    <Pencil className="w-3 h-3" />
+                                    <Pencil className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() =>
                                       handleDeleteInstallment(card.id, inst.id)
                                     }
-                                    className="text-slate-400 hover:text-rose-600 p-0.5"
+                                    className="text-slate-400 hover:text-rose-600 p-1.5 rounded hover:bg-rose-50"
                                     aria-label={`ลบรายการผ่อน ${inst.itemName}`}
                                   >
-                                    <Trash2 className="w-3 h-3" />
+                                    <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                   </button>
                                 </div>
                               </div>
@@ -1603,7 +1620,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onTogglePaid(linkedExpense.id)}
-                          className={`inline-flex items-center gap-1 text-xs font-heading font-medium px-2.5 py-1 rounded-md transition whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1 text-xs font-heading font-medium px-2.5 py-1.5 sm:py-1 rounded-md transition whitespace-nowrap ${
                             cm.isActiveMonthPaid
                               ? 'bg-emerald-50 text-[#0F766E] hover:bg-emerald-100'
                               : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
@@ -1629,7 +1646,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => openLinkExpenseModal(cm)}
-                          className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#006A63] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-heading font-medium text-[#006A63] hover:underline py-1"
                         >
                           <Link2 className="w-3.5 h-3.5" />
                           <span>เชื่อมรายการจ่ายเดือนนี้</span>
@@ -1669,7 +1686,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => openSingleEdit(cm)}
-                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2 py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2.5 py-2 sm:py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
                 >
                   <CreditCard className="w-3.5 h-3.5" />
                   <span>
@@ -1679,11 +1696,11 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   </span>
                 </button>
 
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => openLinkExpenseModal(cm)}
-                    className={`inline-flex items-center gap-1 text-xs font-heading font-semibold px-2.5 py-1.5 rounded-md transition whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 text-xs font-heading font-semibold px-2.5 py-2 sm:py-1.5 rounded-md transition whitespace-nowrap ${
                       linkedExpense
                         ? 'text-slate-700 bg-white border border-slate-200 hover:border-[#006A63] hover:text-[#006A63]'
                         : 'bg-[#006A63] hover:bg-[#004D48] text-white'
@@ -1706,7 +1723,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           isPaid: cm.isActiveMonthPaid,
                         })
                       }
-                      className="inline-flex items-center gap-1 text-xs font-heading text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-md hover:bg-slate-200/70 transition whitespace-nowrap"
+                      className="inline-flex items-center gap-1 text-xs font-heading text-slate-600 hover:text-slate-900 px-2.5 py-2 sm:py-1.5 rounded-md hover:bg-slate-200/70 transition whitespace-nowrap"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>ตั้งค่างวดผ่อน</span>
@@ -1722,8 +1739,8 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
 
       {/* Payoff Comparison Chart & Priority Table */}
       {cardSectionTab === 'analytics' && (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white rounded-xl p-5 sm:p-6 border border-slate-200 flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+        <div className="lg:col-span-5 bg-white rounded-xl p-4 sm:p-6 border border-slate-200 flex flex-col">
           <div className="mb-3">
             <h3 className="text-base font-heading font-bold text-slate-900">
               เปรียบเทียบยอดใช้ไปและวงเงินคงเหลือ
@@ -1734,13 +1751,18 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </div>
           <div
             className="w-full"
-            style={{ height: `${Math.max(290, cards.length * 46)}px` }}
+            style={{ height: `${Math.max(260, cards.length * (isCompactViewport ? 42 : 46))}px` }}
           >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={chartData}
                 layout="vertical"
-                margin={{ top: 8, right: 16, left: 8, bottom: 8 }}
+                margin={{
+                  top: 8,
+                  right: isCompactViewport ? 8 : 16,
+                  left: isCompactViewport ? 0 : 8,
+                  bottom: 8,
+                }}
               >
                 <CartesianGrid
                   strokeDasharray="3 3"
@@ -1749,19 +1771,19 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 />
                 <XAxis
                   type="number"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: isCompactViewport ? 10 : 11, fill: '#64748b' }}
                   tickFormatter={(v) => `฿${fmtCompact(Number(v))}`}
                 />
                 <YAxis
                   type="category"
                   dataKey="name"
-                  width={95}
-                  tick={{ fontSize: 12, fill: '#1e293b' }}
+                  width={isCompactViewport ? 76 : 95}
+                  tick={{ fontSize: isCompactViewport ? 10 : 12, fill: '#1e293b' }}
                 />
                 <Tooltip
                   formatter={(value: unknown) => `฿${fmt(Number(value) || 0)}`}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: isCompactViewport ? '11px' : '12px' }} />
                 <Bar
                   dataKey="ใช้ไปแล้วใบนี้"
                   stackId="limit"
@@ -1785,7 +1807,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-white rounded-xl p-5 sm:p-6 border border-slate-200">
+        <div className="lg:col-span-7 bg-white rounded-xl p-4 sm:p-6 border border-slate-200">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
             <div>
               <h3 className="text-base font-heading font-bold text-slate-900">
@@ -1806,7 +1828,118 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Debt Payoff Priority Cards */}
+          <div className="md:hidden divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+            {sortedForTable.map((cm, rankIdx) => {
+              const activeInsts = cm.installments.filter(
+                (i) => i.remainingMonths > 0
+              );
+              return (
+                <div key={cm.card.id} className="p-3.5 bg-white space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-num font-bold text-slate-400">
+                          #{rankIdx + 1}
+                        </span>
+                        <span className="text-sm font-heading font-bold text-slate-900 truncate">
+                          {cm.card.name}
+                        </span>
+                      </div>
+                      {cm.isSharedLimit && (
+                        <div className="text-[10px] font-heading text-slate-400">
+                          วงเงินร่วม 1–3
+                        </div>
+                      )}
+                      {activeInsts.length > 0 && (
+                        <div className="text-[11px] font-heading text-[#006A63] mt-0.5 truncate">
+                          {activeInsts[0].isZeroInterest ? 'ผ่อน 0%: ' : 'ผ่อน: '}
+                          {activeInsts[0].itemName}
+                          {activeInsts.length > 1
+                            ? ` (+${activeInsts.length - 1})`
+                            : ''}{' '}
+                          · ฿{fmtCompact(cm.installmentsMonthlyTotal)}/ด.
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xs font-num font-bold text-slate-900">
+                        {cm.usedAmount <= 0
+                          ? '0 เดือน'
+                          : cm.remainingMonths !== null
+                          ? `อีก ${cm.remainingMonths} ด.`
+                          : '-'}
+                      </div>
+                      <div className="text-[10px] font-heading text-slate-500">
+                        {cm.usedAmount <= 0
+                          ? 'ปิดยอดแล้ว'
+                          : cm.hasInfiniteOrOpenEnd
+                          ? 'ยังไม่กำหนดจบ'
+                          : cm.estimatedEndMonth
+                          ? `หมด ${cm.estimatedEndMonth}`
+                          : 'รอระบุค่างวด'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                    <div>
+                      <div className="text-slate-400 font-heading">วงเงิน</div>
+                      <div className="font-num font-semibold text-slate-700 mt-0.5">
+                        {cm.creditLimit > 0 ? `฿${fmtCompact(cm.creditLimit)}` : '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 font-heading">ใช้ไป</div>
+                      <div className="font-num font-semibold text-orange-700 mt-0.5">
+                        ฿{fmt(cm.usedAmount)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-slate-400 font-heading">
+                        {cm.isSharedLimit ? 'เหลือร่วม' : 'คงเหลือ'}
+                      </div>
+                      <div
+                        className={`font-num font-semibold mt-0.5 ${
+                          cm.creditLimit <= 0
+                            ? 'text-slate-400'
+                            : cm.availableLimit < 0
+                            ? 'text-rose-600'
+                            : 'text-[#006A63]'
+                        }`}
+                      >
+                        {cm.creditLimit > 0 ? `฿${fmtCompact(cm.availableLimit)}` : '-'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-1.5 border-t border-slate-100">
+                    <span className="font-heading text-slate-500">
+                      จ่ายเดือน {m}
+                    </span>
+                    <div className="flex items-center gap-2 font-num">
+                      <span className="font-semibold text-slate-900">
+                        ฿{fmt(cm.activeMonthPayment)}
+                      </span>
+                      {cm.activeMonthPayment > 0 && (
+                        <span
+                          className={`text-[11px] font-heading font-medium ${
+                            cm.isActiveMonthPaid
+                              ? 'text-[#0F766E]'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          ({cm.isActiveMonthPaid ? 'จ่ายแล้ว' : 'รอจ่าย'})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-[#006A63] text-white text-xs font-heading">
@@ -1921,14 +2054,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Add / Edit 0% Installment Modal */}
       {instModalMetric && (
         <div
-          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-lg font-heading font-bold text-slate-900">
+                <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
                   {editingInstId ? 'แก้ไขรายการผ่อน' : 'เพิ่มรายการผ่อน 0%'} ·{' '}
                   {instModalMetric.card.name}
                 </h3>
@@ -1942,7 +2075,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   setInstModalCardId(null);
                   setEditingInstId(null);
                 }}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
                 aria-label="ปิด"
               >
                 <X className="w-5 h-5" />
@@ -1966,7 +2099,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     setInstError('');
                   }}
                   placeholder="เช่น iPhone 16, ยางรถยนต์, ประกันรถ"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
                   autoFocus
                 />
               </div>
@@ -1975,7 +2108,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInstIsZeroInterest(true)}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     instIsZeroInterest
                       ? 'bg-white text-[#006A63] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1986,7 +2119,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInstIsZeroInterest(false)}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     !instIsZeroInterest
                       ? 'bg-white text-slate-900 shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2000,7 +2133,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInstCalcMode('total')}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     instCalcMode === 'total'
                       ? 'bg-white text-[#006A63] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2011,7 +2144,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInstCalcMode('monthly')}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     instCalcMode === 'monthly'
                       ? 'bg-white text-[#006A63] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -2021,7 +2154,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {instCalcMode === 'total' ? (
                   <div>
                     <label
@@ -2033,6 +2166,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     <input
                       id="inst-total-price"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.01"
                       value={instTotalPrice}
@@ -2041,7 +2175,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         setInstError('');
                       }}
                       placeholder="เช่น 15000"
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold focus:outline-none focus:border-[#006A63]"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold focus:outline-none focus:border-[#006A63]"
                     />
                   </div>
                 ) : (
@@ -2055,6 +2189,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     <input
                       id="inst-monthly-amt"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.01"
                       value={instMonthlyInput}
@@ -2063,7 +2198,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         setInstError('');
                       }}
                       placeholder="เช่น 1500"
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold focus:outline-none focus:border-[#006A63]"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold focus:outline-none focus:border-[#006A63]"
                     />
                   </div>
                 )}
@@ -2078,23 +2213,24 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     id="inst-total-months"
                     type="number"
+                    inputMode="numeric"
                     min="1"
                     max="120"
                     value={instTotalMonths}
                     onChange={(e) => setInstTotalMonths(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] font-heading">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-heading">
                 <span className="text-slate-500">เลือกงวดด่วน:</span>
                 {['3', '6', '10', '12'].map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setInstTotalMonths(preset)}
-                    className={`px-2 py-1 rounded border font-num transition ${
+                    className={`px-2.5 py-1.5 min-h-[34px] rounded border font-num transition ${
                       instTotalMonths === preset
                         ? 'border-[#006A63] bg-[#E6F3F2] text-[#006A63] font-semibold'
                         : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -2105,7 +2241,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label
                     htmlFor="inst-paid-months"
@@ -2116,11 +2252,12 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     id="inst-paid-months"
                     type="number"
+                    inputMode="numeric"
                     min="0"
                     max={instTotalMonths}
                     value={instPaidMonths}
                     onChange={(e) => setInstPaidMonths(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
 
@@ -2135,7 +2272,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     id="inst-start-month"
                     value={instStartMonth}
                     onChange={(e) => setInstStartMonth(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
                   >
                     {startMonthOptions.map((mon) => (
                       <option key={mon} value={mon}>
@@ -2262,20 +2399,20 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => {
                     setInstModalCardId(null);
                     setEditingInstId(null);
                   }}
-                  className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                  className="flex-1 sm:flex-none px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                  className="flex-1 sm:flex-none px-5 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
                 >
                   {editingInstId ? 'บันทึกการแก้ไข' : 'เพิ่มรายการผ่อน'}
                 </button>
@@ -2288,19 +2425,19 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Single Card Settings Modal */}
       {editingMetric && (
         <div
-          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-heading font-bold text-slate-900">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
                 ตั้งค่าบัตร · {editingMetric.card.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingCardId(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
                 aria-label="ปิด"
               >
                 <X className="w-5 h-5" />
@@ -2326,7 +2463,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           setDraftCardName(e.target.value);
                           setSingleEditError('');
                         }}
-                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                       />
                     </div>
                     <div>
@@ -2342,7 +2479,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         value={draftCardIssuer}
                         onChange={(e) => setDraftCardIssuer(e.target.value)}
                         placeholder="เช่น SCB, UOB, กรุงศรี"
-                        className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                        className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                       />
                     </div>
                   </div>
@@ -2358,7 +2495,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           onClick={() => setDraftCardColor(swatch.color)}
                           title={swatch.label}
                           aria-label={swatch.label}
-                          className={`w-6 h-6 rounded-full transition ${
+                          className={`w-7 h-7 sm:w-6 sm:h-6 rounded-full transition ${
                             draftCardColor === swatch.color
                               ? 'ring-2 ring-offset-2 ring-slate-900 scale-110'
                               : 'opacity-80 hover:opacity-100'
@@ -2383,12 +2520,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <input
                   id="single-card-limit"
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={draftLimit}
                   onChange={(e) => setDraftLimit(e.target.value)}
                   placeholder="เช่น 30000"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
                 />
                 {editingMetric.isSharedLimit && (
                   <p className="text-[11px] text-[#006A63] mt-1 font-heading">
@@ -2398,7 +2536,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center justify-between mb-1 gap-2">
                   <label
                     htmlFor="single-card-used"
                     className="block text-xs font-heading font-medium text-slate-600"
@@ -2414,7 +2552,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         prev === 'custom' ? 'schedule' : 'custom'
                       )
                     }
-                    className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                    className="text-[11px] font-heading font-medium text-[#006A63] hover:underline whitespace-nowrap shrink-0"
                   >
                     {draftMode === 'custom'
                       ? 'สลับไปใช้ยอดตามตาราง'
@@ -2424,6 +2562,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <input
                   id="single-card-used"
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={draftCustomBalance}
@@ -2432,7 +2571,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     setDraftMode('custom');
                   }}
                   placeholder="เช่น 12000"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
                 />
                 {editingMetric.installmentsDeductedTotal > 0 && (
                   <p className="text-[11px] font-num text-[#006A63] mt-1 font-medium">
@@ -2470,14 +2609,15 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     id="single-card-month-payment"
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     value={draftMonthPayment}
                     onChange={(e) => setDraftMonthPayment(e.target.value)}
                     placeholder="เช่น 1500"
-                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
                   />
-                  <label className="inline-flex items-center gap-1.5 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap">
+                  <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap py-2">
                     <input
                       type="checkbox"
                       checked={draftMonthPaid}
@@ -2495,7 +2635,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-3 border-t border-slate-100">
                 <div>
                   {editingMetric.card.isCustom &&
                     (confirmDeleteCustomCard ? (
@@ -2505,14 +2645,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           onClick={() =>
                             handleDeleteCustomCard(editingMetric.card.id)
                           }
-                          className="px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-heading font-semibold"
+                          className="px-3 py-2 sm:py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-heading font-semibold"
                         >
                           ยืนยันลบบัตร
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteCustomCard(false)}
-                          className="px-2 py-1.5 rounded-md text-xs font-heading text-slate-500 hover:bg-slate-100"
+                          className="px-2.5 py-2 sm:py-1.5 rounded-md text-xs font-heading text-slate-500 hover:bg-slate-100"
                         >
                           ไม่ลบ
                         </button>
@@ -2521,24 +2661,24 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteCustomCard(true)}
-                        className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 hover:text-rose-700 hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 hover:text-rose-700 hover:underline py-1.5"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>ลบบัตรนี้</span>
                       </button>
                     ))}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <button
                     type="button"
                     onClick={() => setEditingCardId(null)}
-                    className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                    className="flex-1 sm:flex-none px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                   >
                     ยกเลิก
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                    className="flex-1 sm:flex-none px-5 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
                   >
                     บันทึกข้อมูลบัตร
                   </button>
@@ -2552,14 +2692,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Add New Credit Card Modal */}
       {isAddCardModalOpen && (
         <div
-          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-lg font-heading font-bold text-slate-900">
+                <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
                   เพิ่มบัตรเครดิตใหม่
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -2569,7 +2709,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAddCardModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
                 aria-label="ปิด"
               >
                 <X className="w-5 h-5" />
@@ -2593,7 +2733,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     setAddCardError('');
                   }}
                   placeholder="เช่น บัตร SCB Up2Me, บัตรกรุงศรี, บัตร UOB"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                   autoFocus
                 />
               </div>
@@ -2611,11 +2751,11 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   value={newCardIssuer}
                   onChange={(e) => setNewCardIssuer(e.target.value)}
                   placeholder="เช่น SCB, Krungsri, UOB, Bangkok Bank"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label
                     htmlFor="new-card-limit"
@@ -2626,12 +2766,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     id="new-card-limit"
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     value={newCardLimit}
                     onChange={(e) => setNewCardLimit(e.target.value)}
                     placeholder="เช่น 30000"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
 
@@ -2645,12 +2786,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     id="new-card-used"
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     value={newCardUsed}
                     onChange={(e) => setNewCardUsed(e.target.value)}
                     placeholder="เช่น 0"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
               </div>
@@ -2666,14 +2808,15 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <input
                     id="new-card-month-pay"
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     value={newCardMonthPayment}
                     onChange={(e) => setNewCardMonthPayment(e.target.value)}
                     placeholder="เช่น 0"
-                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
                   />
-                  <label className="inline-flex items-center gap-1.5 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap">
+                  <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap py-2">
                     <input
                       type="checkbox"
                       checked={newCardMonthPaid}
@@ -2689,7 +2832,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 <div className="text-xs font-heading font-medium text-slate-600 mb-1.5">
                   สีหน้าบัตร
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {CARD_ACCENT_COLORS.map((swatch) => (
                     <button
                       key={swatch.color}
@@ -2714,17 +2857,17 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsAddCardModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                  className="flex-1 sm:flex-none px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-5 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
                 >
                   <Plus className="w-4 h-4" />
                   <span>เพิ่มบัตรเครดิต</span>
@@ -2738,14 +2881,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Batch Edit All Cards Modal */}
       {isBatchModalOpen && (
         <div
-          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-xl max-w-3xl w-full p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-3xl w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2 mb-4">
               <div>
-                <h3 className="text-lg font-heading font-bold text-slate-900">
+                <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
                   ตั้งค่าวงเงิน ยอดที่ใช้ไป และยอดที่จ่ายเดือน {m} (ทั้ง {cards.length} บัตร)
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -2755,7 +2898,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsBatchModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
                 aria-label="ปิด"
               >
                 <X className="w-5 h-5" />
@@ -2777,13 +2920,15 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                       key={c.id}
                       className="p-3.5 bg-white grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
                     >
-                      <div className="sm:col-span-3">
-                        <div className="text-[11px] text-slate-400 font-heading">
-                          บัตรที่ {idx + 1}
-                          {isShared ? ' · วงเงินร่วม 1–3' : ''}
-                        </div>
-                        <div className="text-sm font-heading font-bold text-slate-900">
-                          {c.name}
+                      <div className="sm:col-span-3 flex items-center justify-between sm:block">
+                        <div>
+                          <div className="text-[11px] text-slate-400 font-heading">
+                            บัตรที่ {idx + 1}
+                            {isShared ? ' · วงเงินร่วม 1–3' : ''}
+                          </div>
+                          <div className="text-sm font-heading font-bold text-slate-900">
+                            {c.name}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -2799,7 +2944,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                               },
                             }))
                           }
-                          className="text-[11px] font-heading text-[#006A63] hover:underline mt-0.5"
+                          className="text-[11px] font-heading text-[#006A63] hover:underline sm:mt-0.5 py-1"
                         >
                           {d.balanceMode === 'custom'
                             ? 'โหมด: กรอกยอดใช้เอง'
@@ -2815,6 +2960,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         </label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           min="0"
                           step="0.01"
                           value={d.creditLimit}
@@ -2822,7 +2968,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                             handleBatchLimitChange(c.id, e.target.value)
                           }
                           placeholder="0"
-                          className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                          className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
                         />
                       </div>
 
@@ -2839,6 +2985,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                               </label>
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 min="0"
                                 step="0.01"
                                 value={d.customBalance}
@@ -2853,7 +3000,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                                   }))
                                 }
                                 placeholder="0"
-                                className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
+                                className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-orange-700 focus:outline-none focus:border-[#006A63]"
                               />
                               {instDeducted > 0 && (
                                 <div className="text-[10px] font-num text-[#006A63] mt-0.5">
@@ -2875,6 +3022,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         </label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           min="0"
                           step="0.01"
                           value={d.monthPayment}
@@ -2885,7 +3033,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                             }))
                           }
                           placeholder="0"
-                          className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                          className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
                         />
                       </div>
                     </div>
@@ -2893,19 +3041,19 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 })}
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsBatchModalOpen(false)}
-                  className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                  className="flex-1 sm:flex-none px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                  className="flex-1 sm:flex-none px-5 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
                 >
-                  บันทึกข้อมูลบัตรทั้งหมด
+                  บันทึกทั้งหมด
                 </button>
               </div>
             </form>
@@ -2916,14 +3064,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       {/* Connect Card to Transaction Expense Modal */}
       {linkModalMetric && (
         <div
-          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 border border-slate-200 shadow-lg max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-lg w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 mb-4">
               <div>
-                <h3 className="text-lg font-heading font-bold text-slate-900">
+                <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
                   เชื่อมรายการจ่าย · {linkModalMetric.card.name}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -2933,7 +3081,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setLinkModalCardId(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md shrink-0"
+                className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
                 aria-label="ปิด"
               >
                 <X className="w-5 h-5" />
@@ -2964,14 +3112,14 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setLinkModalCardId(null);
                     onSwitchToTransactions();
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap py-1"
                 >
                   <span>ไปหน้ารายรับ-รายจ่าย</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -2980,7 +3128,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   <button
                     type="button"
                     onClick={handleUnlinkExpense}
-                    className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 hover:underline whitespace-nowrap"
+                    className="inline-flex items-center gap-1 text-xs font-heading font-medium text-rose-600 hover:underline whitespace-nowrap py-1"
                   >
                     <Unlink className="w-3.5 h-3.5" />
                     <span>ยกเลิกเชื่อม</span>
@@ -2997,13 +3145,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   setLinkModalTab('existing');
                   setLinkModalError('');
                 }}
-                className={`px-3 py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                className={`px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-md transition ${
                   linkModalTab === 'existing'
                     ? 'bg-white text-[#006A63] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                เลือกรายการที่มีอยู่ ({state.expenses.length})
+                เลือกรายการที่มี ({state.expenses.length})
               </button>
               <button
                 type="button"
@@ -3011,13 +3159,13 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   setLinkModalTab('new');
                   setLinkModalError('');
                 }}
-                className={`px-3 py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                className={`px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-md transition ${
                   linkModalTab === 'new'
                     ? 'bg-white text-[#006A63] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                + สร้างรายการจ่ายใหม่
+                + สร้างรายการใหม่
               </button>
             </div>
 
@@ -3030,7 +3178,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     value={linkSearchQuery}
                     onChange={(e) => setLinkSearchQuery(e.target.value)}
                     placeholder="ค้นหารายการในหน้ารายรับ-รายจ่าย..."
-                    className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
 
@@ -3146,21 +3294,21 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setLinkModalCardId(null)}
-                    className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                    className="flex-1 sm:flex-none px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                   >
                     ยกเลิก
                   </button>
                   <button
                     type="submit"
                     disabled={selectedLinkExpenseId === null}
-                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white disabled:opacity-50"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white disabled:opacity-50"
                   >
                     <Link2 className="w-4 h-4" />
-                    <span>เชื่อมต่อรายการที่เลือก</span>
+                    <span>เชื่อมต่อรายการ</span>
                   </button>
                 </div>
               </form>
@@ -3183,7 +3331,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                       setLinkModalError('');
                     }}
                     placeholder="เช่น SPayLater, บัตร SCB Up2Me"
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                     autoFocus
                   />
                 </div>
@@ -3202,7 +3350,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                       onChange={(e) =>
                         setNewLinkExpCategory(e.target.value as BudgetCategory)
                       }
-                      className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                      className="w-full border border-slate-300 rounded-lg px-2.5 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
                     >
                       {EXPENSE_CATEGORY_OPTIONS.map((opt) => (
                         <option key={opt.name} value={opt.name}>
@@ -3225,7 +3373,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                       value={newLinkExpNote}
                       onChange={(e) => setNewLinkExpNote(e.target.value)}
                       placeholder="เช่น ตัดบัญชีวันที่ 5"
-                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
                     />
                   </div>
                 </div>
@@ -3241,14 +3389,15 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     <input
                       id="link-new-exp-amt"
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="0.01"
                       value={newLinkExpAmount}
                       onChange={(e) => setNewLinkExpAmount(e.target.value)}
                       placeholder="0"
-                      className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                      className="flex-1 border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
                     />
-                    <label className="inline-flex items-center gap-1.5 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap">
+                    <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer whitespace-nowrap py-2">
                       <input
                         type="checkbox"
                         checked={newLinkExpPaid}
@@ -3266,20 +3415,20 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setLinkModalCardId(null)}
-                    className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+                    className="flex-1 sm:flex-none px-4 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
                   >
                     ยกเลิก
                   </button>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>สร้างและเชื่อมต่อรายการจ่าย</span>
+                    <span>สร้างและเชื่อม</span>
                   </button>
                 </div>
               </form>

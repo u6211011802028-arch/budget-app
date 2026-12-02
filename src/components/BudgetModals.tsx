@@ -280,19 +280,19 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-heading font-bold text-slate-900">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-3.5 sm:mb-4 gap-2">
+          <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
             เพิ่มรายการรายจ่าย
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+            className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
             aria-label="ปิด"
           >
             <X className="w-5 h-5" />
@@ -315,7 +315,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     e.preventDefault();
                     setIsNameDropdownOpen((open) => !open);
                   }}
-                  className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                  className="text-[11px] font-heading font-medium text-[#006A63] hover:underline py-0.5"
                 >
                   {shouldShowNameDropdown
                     ? 'ซ่อนรายการแนะนำ'
@@ -336,7 +336,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 setIsNameDropdownOpen(true);
               }}
               placeholder="พิมพ์หรือเลือกชื่อรายการ เช่น ค่าอาหารกลางวัน, ค่าน้ำมัน, ค่าเน็ต"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
             />
 
             {shouldShowNameDropdown && (
@@ -428,7 +428,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
                 {recurring && recurringMode === 'split'
@@ -437,13 +437,14 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
               />
             </div>
             <div>
@@ -455,7 +456,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="เช่น วันที่ 25"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
               />
             </div>
           </div>
@@ -474,7 +475,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   setSubCategory(detectEssentialSubcategory(name));
                 }
               }}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
             >
               {EXPENSE_CATEGORY_OPTIONS.map((c) => (
                 <option key={c.name} value={c.name}>
@@ -506,7 +507,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   setSubCategory(e.target.value as EssentialSubcategory);
                   setSubCategoryManual(true);
                 }}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
               >
                 {ESSENTIAL_SUBCATEGORIES.map((sc) => (
                   <option key={sc.key} value={sc.key}>
@@ -597,13 +598,13 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           </label>
 
           {recurring && (
-            <div className="ml-6 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="ml-0 sm:ml-6 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
               {/* 0% Installment Split (Default) vs Fixed Monthly */}
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-lg">
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('split')}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     recurringMode === 'split'
                       ? 'bg-white text-[#006A63] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -614,7 +615,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('fixed')}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     recurringMode === 'fixed'
                       ? 'bg-white text-slate-900 shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -635,7 +636,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   id="add-expense-start-month"
                   value={effectiveStartMonth}
                   onChange={(e) => handleStartMonthChange(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                  className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
                 >
                   {startMonthOptions.map((opt) => (
                     <option key={opt.month} value={opt.month}>
@@ -646,8 +647,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-12 gap-2">
-                <div className="col-span-5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-2">
+                <div className="sm:col-span-5">
                   <label
                     htmlFor="add-expense-duration"
                     className="block text-xs font-heading font-medium text-slate-600 mb-1"
@@ -657,17 +658,18 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   <input
                     id="add-expense-duration"
                     type="number"
+                    inputMode="numeric"
                     min={recurringMode === 'split' ? 1 : 0}
                     max={120}
                     required={recurringMode === 'split'}
                     value={durationMonths}
                     onChange={(e) => handleDurationChange(e.target.value)}
                     placeholder={recurringMode === 'split' ? 'เช่น 3, 10' : 'ไม่จำกัด'}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num bg-white focus:outline-none focus:border-[#006A63]"
+                    className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base sm:text-sm font-num bg-white focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
 
-                <div className="col-span-7">
+                <div className="sm:col-span-7">
                   <label
                     htmlFor="add-expense-end-month"
                     className="block text-xs font-heading font-medium text-slate-600 mb-1"
@@ -678,7 +680,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     id="add-expense-end-month"
                     value={recurringEndMonth}
                     onChange={(e) => handleEndMonthSelect(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                    className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
                   >
                     {recurringMode === 'fixed' && (
                       <option value="">ไม่กำหนดสิ้นสุด</option>
@@ -738,13 +740,13 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+              className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+              className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
             >
               บันทึกรายจ่าย
             </button>
@@ -811,19 +813,19 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-heading font-bold text-slate-900">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-3.5 sm:mb-4 gap-2">
+          <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
             เพิ่มรายการรายรับ{activeMonth ? ` · ${activeMonth}` : ''}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+            className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
             aria-label="ปิด"
           >
             <X className="w-5 h-5" />
@@ -862,7 +864,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
                   e.target.value as 'extra' | 'side' | 'salary' | 'salary29'
                 )
               }
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
             >
               <option value="extra">เพิ่มเป็นรายการรายรับพิเศษในเดือนนี้</option>
               <option value="salary">อัปเดตยอด "เงินเดือนรอบวันที่ 14" ของเดือนนี้</option>
@@ -882,7 +884,7 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="เช่น โบนัส, ขายของออนไลน์, ค่าล่วงเวลา"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
               />
             </div>
           )}
@@ -893,13 +895,14 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.01"
               min="0"
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="0.00"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
             />
           </div>
 
@@ -907,13 +910,13 @@ export const AddIncomeModal: React.FC<AddIncomeModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+              className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
             >
               บันทึกรายรับ
             </button>
@@ -967,19 +970,19 @@ export const AddMonthModal: React.FC<AddMonthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-heading font-bold text-slate-900">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-3.5 sm:mb-4 gap-2">
+          <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
             เพิ่มเดือนใหม่
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+            className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
             aria-label="ปิด"
           >
             <X className="w-5 h-5" />
@@ -1003,7 +1006,7 @@ export const AddMonthModal: React.FC<AddMonthModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="พ.ค. 70"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading focus:outline-none focus:border-[#006A63]"
             />
           </div>
 
@@ -1013,7 +1016,7 @@ export const AddMonthModal: React.FC<AddMonthModalProps> = ({
                 type="checkbox"
                 checked={copyPrev}
                 onChange={(e) => setCopyPrev(e.target.checked)}
-                className="mt-0.5 w-4 h-4 accent-[#006A63] rounded"
+                className="mt-0.5 w-4 h-4 accent-[#006A63] rounded shrink-0"
               />
               <span>
                 <strong className="font-heading block text-slate-800">
@@ -1030,13 +1033,13 @@ export const AddMonthModal: React.FC<AddMonthModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+              className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+              className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
             >
               สร้างเดือนใหม่
             </button>
@@ -1338,19 +1341,19 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-heading font-bold text-slate-900">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-3.5 sm:mb-4 gap-2">
+          <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
             แก้ไขรายการค่าใช้จ่าย · {expense.isCarryOver && expense.sourceMonth ? `ค้างจาก ${expense.sourceMonth}` : activeMonth}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+            className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
             aria-label="ปิด"
           >
             <X className="w-5 h-5" />
@@ -1379,7 +1382,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                     e.preventDefault();
                     setIsNameDropdownOpen((open) => !open);
                   }}
-                  className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                  className="text-[11px] font-heading font-medium text-[#006A63] hover:underline py-0.5"
                 >
                   {shouldShowEditDropdown
                     ? 'ซ่อนรายการแนะนำ'
@@ -1404,7 +1407,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   setSubCategory(detectEssentialSubcategory(nextName));
                 }
               }}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
             />
 
             {shouldShowEditDropdown && (
@@ -1492,7 +1495,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
                 {applyFutureMonths && recurringMode === 'split'
@@ -1501,12 +1504,13 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
               />
             </div>
             <div>
@@ -1518,7 +1522,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="เช่น วันที่ 25"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
               />
             </div>
           </div>
@@ -1536,7 +1540,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   setSubCategory(detectEssentialSubcategory(name));
                 }
               }}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
             >
               {EXPENSE_CATEGORY_OPTIONS.map((c) => (
                 <option key={c.name} value={c.name}>
@@ -1561,7 +1565,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   setSubCategory(e.target.value as EssentialSubcategory);
                   setSubCategoryManual(true);
                 }}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
               >
                 {ESSENTIAL_SUBCATEGORIES.map((sc) => (
                   <option key={sc.key} value={sc.key}>
@@ -1648,13 +1652,13 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
           )}
 
           {!expense.isCarryOver && applyFutureMonths && (
-            <div className="ml-6 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="ml-0 sm:ml-6 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
               {/* 0% Installment Split (Default) vs Fixed Monthly */}
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-lg">
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('split')}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     recurringMode === 'split'
                       ? 'bg-white text-[#006A63] shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1665,7 +1669,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('fixed')}
-                  className={`px-2 py-1.5 text-xs font-heading font-medium rounded-md transition ${
+                  className={`px-2 py-2 sm:py-1.5 text-xs font-heading font-medium rounded-md transition ${
                     recurringMode === 'fixed'
                       ? 'bg-white text-slate-900 shadow-xs font-semibold'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1686,7 +1690,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   id="edit-expense-start-month"
                   value={effectiveStartMonth}
                   onChange={(e) => handleStartMonthChange(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                  className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
                 >
                   {startMonthOptions.map((opt) => (
                     <option key={opt.month} value={opt.month}>
@@ -1697,8 +1701,8 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                 </select>
               </div>
 
-              <div className="grid grid-cols-12 gap-2">
-                <div className="col-span-5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-2">
+                <div className="sm:col-span-5">
                   <label
                     htmlFor="edit-expense-duration"
                     className="block text-xs font-heading font-medium text-slate-600 mb-1"
@@ -1708,17 +1712,18 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                   <input
                     id="edit-expense-duration"
                     type="number"
+                    inputMode="numeric"
                     min={recurringMode === 'split' ? 1 : 0}
                     max={120}
                     required={recurringMode === 'split'}
                     value={durationMonths}
                     onChange={(e) => handleDurationChange(e.target.value)}
                     placeholder={recurringMode === 'split' ? 'เช่น 3, 10' : 'ไม่จำกัด'}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-num bg-white focus:outline-none focus:border-[#006A63]"
+                    className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base sm:text-sm font-num bg-white focus:outline-none focus:border-[#006A63]"
                   />
                 </div>
 
-                <div className="col-span-7">
+                <div className="sm:col-span-7">
                   <label
                     htmlFor="edit-expense-end-month"
                     className="block text-xs font-heading font-medium text-slate-600 mb-1"
@@ -1729,7 +1734,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
                     id="edit-expense-end-month"
                     value={recurringEndMonth}
                     onChange={(e) => handleEndMonthSelect(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+                    className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-2.5 py-1.5 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
                   >
                     {recurringMode === 'fixed' && (
                       <option value="">ไม่กำหนดสิ้นสุด</option>
@@ -1789,13 +1794,13 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+              className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
+              className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-[#006A63] hover:bg-[#004D48] text-white"
             >
               บันทึกการแก้ไข
             </button>
@@ -1841,19 +1846,19 @@ export const EditExtraIncomeModal: React.FC<EditExtraIncomeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-slate-900/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center z-50 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white rounded-xl max-w-md w-full p-6 border border-slate-200 shadow-lg">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-heading font-bold text-slate-900">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl max-w-md w-full p-4 sm:p-6 border border-slate-200 shadow-lg max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-3.5 sm:mb-4 gap-2">
+          <h3 className="text-base sm:text-lg font-heading font-bold text-slate-900">
             แก้ไขรายการรายรับพิเศษ
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+            className="text-slate-400 hover:text-slate-600 p-2 sm:p-1 rounded-md shrink-0"
             aria-label="ปิด"
           >
             <X className="w-5 h-5" />
@@ -1870,7 +1875,7 @@ export const EditExtraIncomeModal: React.FC<EditExtraIncomeModalProps> = ({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
             />
           </div>
 
@@ -1880,12 +1885,13 @@ export const EditExtraIncomeModal: React.FC<EditExtraIncomeModalProps> = ({
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.01"
               min="0"
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-num focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
             />
           </div>
 
@@ -1893,13 +1899,13 @@ export const EditExtraIncomeModal: React.FC<EditExtraIncomeModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
+              className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading text-slate-600 hover:bg-slate-100"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg text-sm font-heading font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 min-h-[42px] sm:min-h-0 rounded-lg text-sm font-heading font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
             >
               บันทึกการแก้ไข
             </button>

@@ -84,48 +84,49 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-xl p-5 border border-slate-200">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-slate-100">
+    <div className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3.5 sm:pb-4 border-b border-slate-100">
         <div>
           <div className="flex items-center gap-2">
-            <Wallet className="w-4 h-4 text-[#006A63]" />
-            <h2 className="text-base font-heading font-bold text-slate-900">
+            <Wallet className="w-4 h-4 text-[#006A63] shrink-0" />
+            <h2 className="text-sm sm:text-base font-heading font-bold text-slate-900">
               วางแผนเงินเหลือใช้จริง · {month} (ถึงเงินเดือนรอบ 14 / 29)
             </h2>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
             ระบุยอดเงินที่เหลือใช้จริงในบัญชี/ในมือได้เอง (กรณีไม่ได้จดรายจ่ายครบทุกรายการ) เพื่อคำนวณงบใช้รายวันจนกว่าเงินเดือนรอบถัดไปจะออก
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 shrink-0 w-full lg:w-auto">
           {(
             [
-              { key: 'auto', label: 'รอบถัดไปอัตโนมัติ' },
-              { key: '14', label: 'ถึงรอบวันที่ 14' },
-              { key: '29', label: 'ถึงรอบวันที่ 29' },
+              { key: 'auto', label: 'รอบถัดไปอัตโนมัติ', mobileLabel: 'อัตโนมัติ' },
+              { key: '14', label: 'ถึงรอบวันที่ 14', mobileLabel: 'ถึงวันที่ 14' },
+              { key: '29', label: 'ถึงรอบวันที่ 29', mobileLabel: 'ถึงวันที่ 29' },
             ] as const
           ).map((opt) => (
             <button
               key={opt.key}
               type="button"
               onClick={() => setTargetCycle(opt.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-heading font-medium whitespace-nowrap transition border ${
+              className={`px-2 sm:px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg text-xs font-heading font-medium whitespace-nowrap text-center transition border ${
                 targetCycle === opt.key
                   ? 'bg-[#006A63] text-white border-[#006A63]'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {opt.label}
+              <span className="sm:hidden">{opt.mobileLabel}</span>
+              <span className="hidden sm:inline">{opt.label}</span>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 pt-3.5 sm:pt-4">
         {/* Input / Override Actual Remaining */}
-        <div className="lg:col-span-5 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="lg:col-span-5 p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor={`manual-remaining-${month}`}
               className="text-xs font-heading font-semibold text-slate-700"
@@ -139,7 +140,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
                   setDraftValue('');
                   onUpdateManualActualRemaining(null);
                 }}
-                className="inline-flex items-center gap-1 text-[11px] font-heading font-medium text-[#006A63] hover:underline whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-[11px] font-heading font-medium text-[#006A63] hover:underline whitespace-nowrap py-1"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>ใช้ค่าคำนวณอัตโนมัติ</span>
@@ -151,12 +152,13 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             <input
               id={`manual-remaining-${month}`}
               type="number"
+              inputMode="decimal"
               step="0.01"
               value={draftValue}
               onChange={(e) => handleInputChange(e.target.value)}
               onBlur={handleInputBlur}
               placeholder={`คำนวณจากระบบ: ${calculatedNet.toFixed(0)}`}
-              className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-lg font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
+              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-lg font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
             />
           </div>
 
@@ -181,19 +183,19 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             )}
           </div>
           {rolloverFromPrevMonth > 0 && rolloverSourceMonth && (
-            <div className="text-[11px] font-heading text-[#006A63] bg-[#E6F3F2]/75 border border-[#006A63]/20 rounded-md px-2.5 py-1">
+            <div className="text-[11px] font-heading text-[#006A63] bg-[#E6F3F2]/75 border border-[#006A63]/20 rounded-md px-2.5 py-1.5">
               รวมยอดยกมาจาก {rolloverSourceMonth} แล้ว{' '}
               <span className="font-num font-semibold">+฿{fmt(rolloverFromPrevMonth)}</span>
             </div>
           )}
 
           {isManual && unpaidTotal > 0 && (
-            <label className="pt-2 border-t border-slate-200/80 flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer">
+            <label className="pt-2 border-t border-slate-200/80 flex items-center gap-2.5 min-h-[36px] text-xs font-heading text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={deductUnpaidBills}
                 onChange={(e) => setDeductUnpaidBills(e.target.checked)}
-                className="w-3.5 h-3.5 accent-[#006A63] rounded"
+                className="w-4 h-4 accent-[#006A63] rounded shrink-0"
               />
               <span>
                 กันยอดบิลรอชำระเดือนนี้ (฿{fmt(unpaidTotal)}) ออกก่อนหารงบรายวัน
@@ -203,14 +205,14 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
         </div>
 
         {/* Payday Countdown & Daily Budget Plan */}
-        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
             <div className="flex items-center gap-1.5 text-xs font-heading text-slate-500">
               <CalendarClock className="w-3.5 h-3.5 text-[#006A63]" />
               <span>นับถอยหลังเงินเดือนออก</span>
             </div>
             <div className="mt-2">
-              <div className="text-2xl font-num font-bold text-slate-900">
+              <div className="text-xl sm:text-2xl font-num font-bold text-slate-900">
                 {paydayPlan.daysUntilPayday} วัน
               </div>
               <div className="text-xs font-heading text-slate-600 mt-1">
@@ -223,7 +225,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
           </div>
 
           <div
-            className={`p-4 rounded-xl border flex flex-col justify-between ${
+            className={`p-3.5 sm:p-4 rounded-xl border flex flex-col justify-between ${
               dailyAllowance < 0
                 ? 'bg-orange-50/80 border-orange-300'
                 : 'bg-[#E6F3F2]/80 border-[#006A63]/35'
@@ -238,7 +240,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             </div>
             <div className="mt-2">
               <div
-                className={`text-2xl font-num font-bold ${
+                className={`text-xl sm:text-2xl font-num font-bold ${
                   dailyAllowance < 0 ? 'text-orange-700' : 'text-[#006A63]'
                 }`}
               >
@@ -258,7 +260,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
             <div className="text-xs font-heading text-slate-500">
               {paydayPlan.daysUntilPayday >= 7
                 ? 'งบเฉลี่ยต่อสัปดาห์ (7 วัน)'
@@ -266,7 +268,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             </div>
             <div className="mt-2">
               <div
-                className={`text-2xl font-num font-bold ${
+                className={`text-xl sm:text-2xl font-num font-bold ${
                   weeklyAllowance < 0 ? 'text-orange-700' : 'text-slate-900'
                 }`}
               >
