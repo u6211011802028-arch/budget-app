@@ -86,6 +86,94 @@ export interface CreditCardConfig {
   isCustom?: boolean;
   linkedExpenseId?: number | null;
   linkedExpenseName?: string;
+  minimumPayment?: number;
+  interestRate?: number;
+  isMinimumPayMode?: boolean;
+}
+
+export type CardAllocationStrategy = 'avalanche' | 'snowball' | 'balanced';
+
+export type CardAllocationBudgetMode = 'auto_cashflow' | 'extra' | 'total';
+
+export interface CardAllocationNonCardExpenseSummary {
+  id: number;
+  name: string;
+  category: BudgetCategory;
+  amount: number;
+  isPaid: boolean;
+  isCarryOver?: boolean;
+}
+
+export interface CardAllocationCashflowContext {
+  month: string;
+  totalAvailableIncome: number;
+  nonCardExpensesTotal: number;
+  nonCardPaidTotal: number;
+  nonCardUnpaidTotal: number;
+  nonCardCount: number;
+  alreadyPaidCardTotalExcluded: number;
+  reserveBuffer: number;
+  rawAffordableAfterOtherExpenses: number;
+  affordableCardBudget: number;
+  affordableExtraAboveMin: number;
+  projectedNetAfterPlan: number;
+  canCoverAllMinimums: boolean;
+  isPlanOverAffordableBudget: boolean;
+  excessOverAffordableBudget: number;
+  topNonCardExpenses: CardAllocationNonCardExpenseSummary[];
+}
+
+export interface CardAllocationItem {
+  cardId: CreditCardId;
+  cardName: string;
+  issuerLabel: string;
+  accentColor: string;
+  usedAmount: number;
+  creditLimit: number;
+  utilizationPct: number;
+  isActiveMonthPaid: boolean;
+  isEligibleForAllocation: boolean;
+  minimumAmount: number;
+  isConfiguredMinimum: boolean;
+  interestRatePct: number;
+  isPayingMinimum: boolean;
+  currentPayment: number;
+  recommendedTotal: number;
+  recommendedExtraAboveMin: number;
+  deltaFromCurrent: number;
+  benchmarkExtraAboveMin: number;
+  benchmarkTotal: number;
+  minOnlyMonths: number;
+  minOnlyInterest: number;
+  minOnlyNeverEnds: boolean;
+  recommendedMonths: number;
+  recommendedInterest: number;
+  recommendedNeverEnds: boolean;
+  benchmarkMonths: number;
+  benchmarkInterest: number;
+  monthsSaved: number;
+  interestSaved: number;
+  benchmarkMonthsSaved: number;
+  benchmarkInterestSaved: number;
+  priorityOrder: number;
+  reasonText: string;
+  warningText: string | null;
+}
+
+export interface CardAllocationPlan {
+  strategy: CardAllocationStrategy;
+  budgetInput: number;
+  totalMinimumRequired: number;
+  totalCurrentPayment: number;
+  totalAllocated: number;
+  budgetGapOrSurplus: number;
+  minimumPayingCount: number;
+  totalExtraAboveMin: number;
+  totalInterestSaved: number;
+  maxMonthsSaved: number;
+  hasShortfall: boolean;
+  cashflowContext: CardAllocationCashflowContext;
+  items: CardAllocationItem[];
 }
 
 export interface BudgetState {
@@ -122,6 +210,8 @@ export interface DebtPriorityItem {
   urgency: string;
   urgencyLevel: 'critical' | 'high' | 'medium' | 'normal' | 'positive';
   strategy: string;
+  isActiveMonthPaid?: boolean;
+  annualInterestRate?: number;
 }
 
 export interface RecoveryRoadmapStep {
@@ -186,6 +276,7 @@ export interface DebtSimulationPerItemResult {
   portfolioBalance: number;
   effectiveBalance: number;
   monthlyPayment: number;
+  annualInterestRate: number;
   extraMonthly: number;
   pinnedFirst: boolean;
   baselinePayoffMonths: number | null;
@@ -193,6 +284,9 @@ export interface DebtSimulationPerItemResult {
   simulatedPayoffMonths: number | null;
   simulatedPayoffMonth: string | null;
   monthsSaved: number;
+  baselineTotalInterest: number;
+  simulatedTotalInterest: number;
+  interestSaved: number;
 }
 
 export interface DebtSimulationResult {
@@ -201,6 +295,9 @@ export interface DebtSimulationResult {
   monthsSaved: number;
   baselineDebtFreeMonth: string | null;
   simulatedDebtFreeMonth: string | null;
+  baselineTotalInterest: number;
+  simulatedTotalInterest: number;
+  totalInterestSaved: number;
   nextPayoffShift: {
     name: string;
     baselineMonth: string | null;

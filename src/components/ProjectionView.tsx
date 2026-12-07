@@ -52,7 +52,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
   const [extraMonthlyPayoff, setExtraMonthlyPayoff] = useState<number>(1000);
   const [expenseReduction, setExpenseReduction] = useState<number>(0);
   const [simStrategy, setSimStrategy] = useState<
-    'snowball' | 'highest-payment' | 'priority-order'
+    'snowball' | 'avalanche' | 'highest-payment' | 'priority-order'
   >('snowball');
   const [itemOverrides, setItemOverrides] = useState<
     Record<string, DebtSimulationItemOverride>
@@ -1233,7 +1233,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
               <div className="text-xs font-heading font-semibold text-slate-700 mb-1.5">
                 กลยุทธ์ลำดับการโปะหนี้
               </div>
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => setSimStrategy('snowball')}
@@ -1243,11 +1243,27 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight">
+                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight whitespace-nowrap">
                     ยอดน้อยสุด
                   </div>
                   <div className="text-[10px] sm:text-[11px] opacity-80 mt-0.5 leading-tight">
                     ปิดทีละใบไว
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimStrategy('avalanche')}
+                  className={`min-h-[52px] p-2 sm:p-2.5 rounded-lg border text-left transition ${
+                    simStrategy === 'avalanche'
+                      ? 'border-[#006A63] bg-[#E6F3F2] text-[#004D48]'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight whitespace-nowrap">
+                    ดอกเบี้ยสูง
+                  </div>
+                  <div className="text-[10px] sm:text-[11px] opacity-80 mt-0.5 leading-tight">
+                    ประหยัดดอกสุด
                   </div>
                 </button>
                 <button
@@ -1259,7 +1275,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight">
+                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight whitespace-nowrap">
                     ค่างวดสูง
                   </div>
                   <div className="text-[10px] sm:text-[11px] opacity-80 mt-0.5 leading-tight">
@@ -1275,7 +1291,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                       : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight">
+                  <div className="text-[11px] sm:text-xs font-heading font-bold leading-tight whitespace-nowrap">
                     ตามตาราง
                   </div>
                   <div className="text-[10px] sm:text-[11px] opacity-80 mt-0.5 leading-tight">
@@ -1332,8 +1348,16 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                       {simulation.monthsSaved > 0 && (
                         <div className="text-[11px] text-[#0F766E] font-heading font-semibold">
                           เร็วขึ้น {simulation.monthsSaved} เดือน
+                          {simulation.totalInterestSaved > 0 &&
+                            ` · ลดดอก ฿${fmtCompact(simulation.totalInterestSaved)}`}
                         </div>
                       )}
+                      {simulation.monthsSaved === 0 &&
+                        simulation.totalInterestSaved > 0 && (
+                          <div className="text-[11px] text-[#0F766E] font-heading font-semibold">
+                            ลดดอกเบี้ยได้ ฿{fmtCompact(simulation.totalInterestSaved)}
+                          </div>
+                        )}
                     </>
                   )}
                 </div>
@@ -1384,7 +1408,9 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                     <span>กระแสเงินสดดีขึ้น (12 ด.)</span>
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 font-heading sm:hidden">
-                    จากงวดที่หมดไวขึ้น
+                    {simulation.totalInterestSaved > 0
+                      ? `รวมลดดอก ฿${fmtCompact(simulation.totalInterestSaved)}`
+                      : 'จากงวดที่หมดไวขึ้น'}
                   </div>
                 </div>
                 <div className="text-right sm:text-left sm:mt-1">
@@ -1392,7 +1418,9 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                     +฿{fmtCompact(Math.max(0, simulation.horizonCashGain))}
                   </div>
                   <div className="hidden sm:block mt-0.5 text-[11px] text-slate-500 font-heading">
-                    จากงวดที่หมดไวขึ้นและรายจ่ายที่ลด
+                    {simulation.totalInterestSaved > 0
+                      ? `ลดดอกเบี้ยตลอดแผน ฿${fmt(simulation.totalInterestSaved)}`
+                      : 'จากงวดที่หมดไวขึ้นและรายจ่ายที่ลด'}
                   </div>
                 </div>
               </div>
@@ -1608,6 +1636,14 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                             <span className="font-num">
                               ค่างวด ฿{fmt(item.monthlyPayment)}/ด.
                             </span>
+                            {item.annualInterestRate > 0 && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span className="font-num text-amber-700 font-medium">
+                                  ดอก {item.annualInterestRate}%/ปี
+                                </span>
+                              </>
+                            )}
                             {item.hasOpenEnd && (
                               <>
                                 <span aria-hidden="true"> · </span>
@@ -1795,6 +1831,9 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
                               {item.sourceType === 'credit-card'
                                 ? 'บัตรเครดิต'
                                 : 'ผ่อนหนี้'}
+                              {item.annualInterestRate > 0
+                                ? ` · ดอก ${item.annualInterestRate}%/ปี`
+                                : ''}
                               {item.hasOpenEnd ? ' · ต่อเนื่อง (แก้ยอดได้)' : ''}
                             </span>
                           </div>

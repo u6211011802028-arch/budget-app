@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -20,13 +21,17 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
+  TrendingDown,
   Unlink,
   X,
 } from 'lucide-react';
 import {
   BudgetCategory,
   BudgetState,
+  CardAllocationBudgetMode,
+  CardAllocationStrategy,
   CreditCardBalanceMode,
   CreditCardConfig,
   CreditCardId,
@@ -41,6 +46,9 @@ import {
   applySharedCardLimit,
   buildFutureMonthSequence,
   computeAllCreditCardMetrics,
+  computeCardPaymentAllocationPlan,
+  estimateCardDefaultInterestRate,
+  estimateCardDefaultMinimum,
   fmt,
   fmtCompact,
   isSharedLimitCard,
@@ -195,6 +203,9 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [draftCustomBalance, setDraftCustomBalance] = useState('');
   const [draftMonthPayment, setDraftMonthPayment] = useState('');
   const [draftMonthPaid, setDraftMonthPaid] = useState(false);
+  const [draftMinimumPayment, setDraftMinimumPayment] = useState('');
+  const [draftInterestRate, setDraftInterestRate] = useState('');
+  const [draftIsMinimumPayMode, setDraftIsMinimumPayMode] = useState(false);
 
   // Add New Card Modal State
   const [isAddCardModalOpen, setIsAddCardModalOpen] = useState(false);
@@ -216,6 +227,9 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         balanceMode: CreditCardBalanceMode;
         customBalance: string;
         monthPayment: string;
+        minimumPayment: string;
+        interestRate: string;
+        isMinimumPayMode: boolean;
       }
     >
   >({} as any);
@@ -687,6 +701,25 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
       metric.activeMonthPayment > 0 ? String(metric.activeMonthPayment) : ''
     );
     setDraftMonthPaid(metric.isActiveMonthPaid);
+    const estMin = estimateCardDefaultMinimum(metric);
+    setDraftMinimumPayment(
+      metric.card.minimumPayment !== undefined
+        ? String(metric.card.minimumPayment)
+        : estMin.amount > 0
+        ? String(estMin.amount)
+        : ''
+    );
+    setDraftInterestRate(String(estimateCardDefaultInterestRate(metric)));
+    const autoIsMin =
+      estMin.amount > 0 &&
+      metric.activeMonthPayment > 0 &&
+      metric.activeMonthPayment <= estMin.amount * 1.08 &&
+      metric.usedAmount > estMin.amount * 1.2;
+    setDraftIsMinimumPayMode(
+      typeof metric.card.isMinimumPayMode === 'boolean'
+        ? metric.card.isMinimumPayMode
+        : autoIsMin
+    );
   };
 
   const handleSaveSingle = (e: React.FormEvent) => {
@@ -716,23 +749,42 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     const nextLimit = Math.max(0, Number(draftLimit) || 0);
     const nextCustom = Math.max(0, Number(draftCustomBalance) || 0);
     const nextMonthPayment = Math.max(0, Number(draftMonthPayment) || 0);
+    const parsedMinPay =
+      draftMinimumPayment.trim() === ''
+        ? undefined
+        : Math.max(0, Number(draftMinimumPayment) || 0);
+    const parsedInterest =
+      draftInterestRate.trim() === ''
+        ? undefined
+        : Math.max(0, Number(draftInterestRate) || 0);
 
-    const updatedBalances = cards.map((c) =>
-      c.id === editingCardId
-        ? {
-            ...c,
-            ...(isCustomCard
-              ? {
-                  name: cleanName,
-                  issuerLabel: draftCardIssuer.trim() || 'บัตรเครดิตเพิ่มเติม',
-                  accentColor: draftCardColor || c.accentColor,
-                }
-              : {}),
-            balanceMode: draftMode,
-            customBalance: nextCustom,
-          }
-        : c
-    );
+    const updatedBalances = cards.map((c) => {
+      if (c.id !== editingCardId) return c;
+      const nextCard: CreditCardConfig = {
+        ...c,
+        ...(isCustomCard
+          ? {
+              name: cleanName,
+              issuerLabel: draftCardIssuer.trim() || 'บัตรเครดิตเพิ่มเติม',
+              accentColor: draftCardColor || c.accentColor,
+            }
+          : {}),
+        balanceMode: draftMode,
+        customBalance: nextCustom,
+        isMinimumPayMode: draftIsMinimumPayMode,
+      };
+      if (parsedMinPay !== undefined) {
+        nextCard.minimumPayment = Math.round(parsedMinPay * 100) / 100;
+      } else {
+        delete nextCard.minimumPayment;
+      }
+      if (parsedInterest !== undefined) {
+        nextCard.interestRate = Math.round(parsedInterest * 100) / 100;
+      } else {
+        delete nextCard.interestRate;
+      }
+      return nextCard;
+    });
     const nextCards = applySharedCardLimit(updatedBalances, editingCardId, nextLimit);
 
     onUpdateCreditCards(nextCards, [
@@ -761,9 +813,18 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         balanceMode: CreditCardBalanceMode;
         customBalance: string;
         monthPayment: string;
+        minimumPayment: string;
+        interestRate: string;
+        isMinimumPayMode: boolean;
       }
     > = {};
     cardMetrics.forEach((cm) => {
+      const estMin = estimateCardDefaultMinimum(cm);
+      const autoIsMin =
+        estMin.amount > 0 &&
+        cm.activeMonthPayment > 0 &&
+        cm.activeMonthPayment <= estMin.amount * 1.08 &&
+        cm.usedAmount > estMin.amount * 1.2;
       initial[cm.card.id] = {
         creditLimit: cm.card.creditLimit > 0 ? String(cm.card.creditLimit) : '',
         balanceMode: cm.card.balanceMode,
@@ -771,6 +832,17 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           cm.generalUsedAmount > 0 ? String(cm.generalUsedAmount) : '',
         monthPayment:
           cm.activeMonthPayment > 0 ? String(cm.activeMonthPayment) : '',
+        minimumPayment:
+          cm.card.minimumPayment !== undefined
+            ? String(cm.card.minimumPayment)
+            : estMin.amount > 0
+            ? String(estMin.amount)
+            : '',
+        interestRate: String(estimateCardDefaultInterestRate(cm)),
+        isMinimumPayMode:
+          typeof cm.card.isMinimumPayMode === 'boolean'
+            ? cm.card.isMinimumPayMode
+            : autoIsMin,
       };
     });
     setBatchDrafts(initial as any);
@@ -788,6 +860,9 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
             balanceMode: 'schedule',
             customBalance: '',
             monthPayment: '',
+            minimumPayment: '',
+            interestRate: '16',
+            isMinimumPayMode: false,
           };
           next[sid] = { ...cur, creditLimit: value };
         });
@@ -812,12 +887,32 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         month: m,
         amount: Math.max(0, Number(d.monthPayment) || 0),
       });
-      return {
+      const parsedMin =
+        d.minimumPayment.trim() === ''
+          ? undefined
+          : Math.round(Math.max(0, Number(d.minimumPayment) || 0) * 100) / 100;
+      const parsedApr =
+        d.interestRate.trim() === ''
+          ? undefined
+          : Math.round(Math.max(0, Number(d.interestRate) || 0) * 100) / 100;
+      const updated: CreditCardConfig = {
         ...c,
         creditLimit: Math.max(0, Number(d.creditLimit) || 0),
         balanceMode: d.balanceMode,
         customBalance: Math.max(0, Number(d.customBalance) || 0),
+        isMinimumPayMode: Boolean(d.isMinimumPayMode),
       };
+      if (parsedMin !== undefined) {
+        updated.minimumPayment = parsedMin;
+      } else {
+        delete updated.minimumPayment;
+      }
+      if (parsedApr !== undefined) {
+        updated.interestRate = parsedApr;
+      } else {
+        delete updated.interestRate;
+      }
+      return updated;
     });
 
     const sharedDraftLimit = Math.max(
@@ -866,6 +961,48 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         amount: Math.max(0, nextPayment),
       },
     ]);
+  };
+
+  const handleUpdateCardMinimumSettings = (
+    cardId: CreditCardId,
+    patch: {
+      minimumPayment?: number;
+      interestRate?: number;
+      isMinimumPayMode?: boolean;
+    }
+  ) => {
+    const nextCards = cards.map((c) => {
+      if (c.id !== cardId) return c;
+      const updated: CreditCardConfig = { ...c };
+      if ('minimumPayment' in patch) {
+        if (
+          typeof patch.minimumPayment === 'number' &&
+          Number.isFinite(patch.minimumPayment) &&
+          patch.minimumPayment >= 0
+        ) {
+          updated.minimumPayment =
+            Math.round(patch.minimumPayment * 100) / 100;
+        } else {
+          delete updated.minimumPayment;
+        }
+      }
+      if ('interestRate' in patch) {
+        if (
+          typeof patch.interestRate === 'number' &&
+          Number.isFinite(patch.interestRate) &&
+          patch.interestRate >= 0
+        ) {
+          updated.interestRate = Math.round(patch.interestRate * 100) / 100;
+        } else {
+          delete updated.interestRate;
+        }
+      }
+      if (typeof patch.isMinimumPayMode === 'boolean') {
+        updated.isMinimumPayMode = patch.isMinimumPayMode;
+      }
+      return updated;
+    });
+    onUpdateCreditCards(nextCards);
   };
 
   const openLinkExpenseModal = (cm: ComputedCreditCardMetrics) => {
@@ -1067,7 +1204,117 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     return 'รอระบุค่างวด';
   };
 
-  const [cardSectionTab, setCardSectionTab] = useState<'cards' | 'analytics'>('cards');
+  const [cardSectionTab, setCardSectionTab] = useState<
+    'cards' | 'allocator' | 'analytics'
+  >('cards');
+
+  // Minimum Payment & Smart Above-Minimum Allocator State
+  const [allocStrategy, setAllocStrategy] =
+    useState<CardAllocationStrategy>('avalanche');
+  const [allocBudgetMode, setAllocBudgetMode] =
+    useState<CardAllocationBudgetMode>('auto_cashflow');
+  const [allocReserveInput, setAllocReserveInput] = useState<string>('0');
+  const [allocExtraInput, setAllocExtraInput] = useState<string>('0');
+  const [allocTotalBudgetInput, setAllocTotalBudgetInput] =
+    useState<string>('');
+  const [allocUnpaidOnly, setAllocUnpaidOnly] = useState<boolean>(false);
+  const [showOtherExpensesList, setShowOtherExpensesList] =
+    useState<boolean>(false);
+  const [allocFeedback, setAllocFeedback] = useState<string>('');
+
+  const reserveBufferAmount = Math.max(0, Number(allocReserveInput) || 0);
+
+  const allocationPlan = useMemo(() => {
+    const manualTotal =
+      allocBudgetMode === 'total' && allocTotalBudgetInput.trim() !== ''
+        ? Math.max(0, Number(allocTotalBudgetInput) || 0)
+        : undefined;
+    return computeCardPaymentAllocationPlan(state, {
+      budgetMode: allocBudgetMode,
+      totalBudget: manualTotal,
+      extraPool:
+        allocBudgetMode === 'extra'
+          ? Math.max(0, Number(allocExtraInput) || 0)
+          : 0,
+      reserveBuffer: reserveBufferAmount,
+      strategy: allocStrategy,
+      unpaidOnly: allocUnpaidOnly,
+    });
+  }, [
+    state,
+    allocBudgetMode,
+    allocTotalBudgetInput,
+    allocExtraInput,
+    reserveBufferAmount,
+    allocStrategy,
+    allocUnpaidOnly,
+  ]);
+
+  const cashflowCtx = allocationPlan.cashflowContext;
+
+  const allocationItemByCardId = useMemo(() => {
+    const map = new Map<CreditCardId, (typeof allocationPlan.items)[number]>();
+    allocationPlan.items.forEach((item) => map.set(item.cardId, item));
+    return map;
+  }, [allocationPlan]);
+
+  const sortedAllocatorItems = useMemo(
+    () =>
+      [...allocationPlan.items].sort((a, b) => {
+        if (a.isEligibleForAllocation !== b.isEligibleForAllocation) {
+          return a.isEligibleForAllocation ? -1 : 1;
+        }
+        if (a.priorityOrder !== b.priorityOrder) {
+          return a.priorityOrder - b.priorityOrder;
+        }
+        return b.usedAmount - a.usedAmount;
+      }),
+    [allocationPlan]
+  );
+
+  const handleApplyCardRecommendation = (
+    cardId: CreditCardId,
+    targetAmount: number,
+    cardName: string
+  ) => {
+    const rounded = Math.round(Math.max(0, targetAmount) * 100) / 100;
+    onUpdateCreditCards(cards, [
+      {
+        cardId,
+        month: m,
+        amount: rounded,
+      },
+    ]);
+    setAllocFeedback(
+      `อัปเดตยอดจ่ายเดือน ${m} ของ ${cardName} เป็น ฿${fmt(rounded)} แล้ว`
+    );
+  };
+
+  const handleApplyAllRecommendations = () => {
+    const updates: CreditCardMonthlyPaymentUpdate[] = allocationPlan.items
+      .filter(
+        (item) =>
+          item.isEligibleForAllocation &&
+          Math.abs(item.recommendedTotal - item.currentPayment) >= 0.01
+      )
+      .map((item) => ({
+        cardId: item.cardId,
+        month: m,
+        amount: item.recommendedTotal,
+      }));
+
+    if (updates.length === 0) {
+      setAllocFeedback('ยอดจ่ายเดือนนี้ตรงกับแผนที่แนะนำครบทุกใบแล้ว');
+      return;
+    }
+
+    onUpdateCreditCards(cards, updates);
+    setAllocFeedback(
+      `นำยอดแนะนำไปใช้ในเดือน ${m} แล้ว ${updates.length} บัตร (รวม ฿${fmt(
+        allocationPlan.totalAllocated
+      )})`
+    );
+  };
 
   return (
     <section className="space-y-4 sm:space-y-6">
@@ -1228,28 +1475,56 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
 
       {/* Clean Section Switcher for Credit Cards */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+        <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
           <button
             type="button"
             onClick={() => setCardSectionTab('cards')}
-            className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg text-center transition ${
+            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center transition ${
               cardSectionTab === 'cards'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            รายการบัตร {cards.length} ใบ &amp; ผ่อน 0%
+            <span className="sm:hidden">รายการบัตร ({cards.length})</span>
+            <span className="hidden sm:inline">
+              รายการบัตร {cards.length} ใบ &amp; ผ่อน 0%
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCardSectionTab('allocator')}
+            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center transition ${
+              cardSectionTab === 'allocator'
+                ? 'bg-[#006A63] text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            <span className="sm:hidden">
+              แบ่งจ่าย &amp; ขั้นต่ำ
+              {allocationPlan.minimumPayingCount > 0
+                ? ` (${allocationPlan.minimumPayingCount})`
+                : ''}
+            </span>
+            <span className="hidden sm:inline">
+              แบ่งเงินจ่าย &amp; แนะนำเหนือขั้นต่ำ
+              {allocationPlan.minimumPayingCount > 0
+                ? ` (${allocationPlan.minimumPayingCount} ขั้นต่ำ)`
+                : ''}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setCardSectionTab('analytics')}
-            className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-lg text-center transition ${
+            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center transition ${
               cardSectionTab === 'analytics'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            เปรียบเทียบ &amp; ตารางปลดหนี้
+            <span className="sm:hidden">เปรียบเทียบ &amp; หนี้</span>
+            <span className="hidden sm:inline">
+              เปรียบเทียบ &amp; ตารางปลดหนี้
+            </span>
           </button>
         </div>
       </div>
@@ -1677,6 +1952,50 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                         )}
                       </span>
                     </div>
+
+                    {(() => {
+                      const allocInfo = allocationItemByCardId.get(card.id);
+                      if (!allocInfo || allocInfo.minimumAmount <= 0) return null;
+                      const cueExtra =
+                        allocInfo.recommendedExtraAboveMin > 0
+                          ? allocInfo.recommendedExtraAboveMin
+                          : allocInfo.benchmarkExtraAboveMin;
+                      const cueTotal =
+                        allocInfo.recommendedExtraAboveMin > 0
+                          ? allocInfo.recommendedTotal
+                          : allocInfo.benchmarkTotal;
+                      return (
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+                          <div className="min-w-0 font-heading text-slate-600">
+                            <span>
+                              ขั้นต่ำ{' '}
+                              <strong className="font-num text-slate-900">
+                                ฿{fmtCompact(allocInfo.minimumAmount)}
+                              </strong>
+                            </span>
+                            {allocInfo.isPayingMinimum && (
+                              <span className="text-amber-700 font-semibold">
+                                {' '}
+                                · จ่ายขั้นต่ำอยู่
+                              </span>
+                            )}
+                            {cueExtra > 0 && (
+                              <div className="text-[11px] font-heading text-[#006A63] font-medium truncate">
+                                แนะนำจ่าย ฿{fmtCompact(cueTotal)} (+฿
+                                {fmtCompact(cueExtra)} เหนือขั้นต่ำ)
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setCardSectionTab('allocator')}
+                            className="shrink-0 text-[11px] font-heading font-semibold text-[#006A63] hover:underline whitespace-nowrap py-1"
+                          >
+                            จัดสรรเงิน
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -1735,6 +2054,1024 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           );
         })}
       </div>
+      )}
+
+      {/* Smart Minimum Payment & Above-Minimum Payment Allocator */}
+      {cardSectionTab === 'allocator' && (
+        <div className="space-y-4 sm:space-y-5">
+          {/* Allocator Controls & Portfolio KPI Strip */}
+          <div className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4 sm:space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
+              <div>
+                <h2 className="text-base sm:text-lg font-heading font-bold text-slate-900">
+                  ช่วยจัดสรรเงินจ่ายบัตรขั้นต่ำให้สมดุลกับรายจ่ายอื่น ({m})
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  หักรายจ่ายจำเป็นและรายจ่ายอื่นที่ไม่ใช่บัตรเครดิตของเดือน {m} ก่อน เพื่อดูงบจ่ายบัตรที่เหลือจริง แล้วค่อยแนะนำยอดจ่ายเพิ่มเหนือขั้นต่ำอย่างสมเหตุสมผล
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyAllRecommendations}
+                className="inline-flex items-center justify-center gap-1.5 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-xs sm:text-sm font-semibold px-4 py-2.5 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>นำยอดแนะนำทั้งหมดไปใช้ในเดือน {m}</span>
+              </button>
+            </div>
+
+            {/* Reality Check: Income minus Non-Card Expenses & Reserve Buffer */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-heading font-bold text-slate-800">
+                  1) กันเงินสำหรับรายจ่ายอื่นเดือน {m} ก่อนแบ่งจ่ายบัตร
+                </div>
+                {cashflowCtx.topNonCardExpenses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowOtherExpensesList((prev) => !prev)}
+                    className="text-xs font-heading font-semibold text-[#006A63] hover:underline"
+                  >
+                    {showOtherExpensesList
+                      ? 'ซ่อนรายการรายจ่ายอื่น'
+                      : `ดูรายการรายจ่ายอื่น (${cashflowCtx.nonCardCount} รายการ)`}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="bg-white rounded-lg border border-slate-200/80 p-2.5">
+                  <div className="text-[11px] font-heading text-slate-500">
+                    รายรับรวมเดือน {m}
+                  </div>
+                  <div className="text-sm sm:text-base font-num font-bold text-slate-900 mt-0.5">
+                    ฿{fmt(cashflowCtx.totalAvailableIncome)}
+                  </div>
+                  <div className="text-[10px] font-heading text-slate-400 mt-0.5">
+                    รวมยอดยกมาสุทธิแล้ว
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200/80 p-2.5">
+                  <div className="text-[11px] font-heading text-slate-500">
+                    หัก รายจ่ายอื่น ({cashflowCtx.nonCardCount} รายการ)
+                  </div>
+                  <div className="text-sm sm:text-base font-num font-bold text-orange-700 mt-0.5">
+                    -฿{fmt(cashflowCtx.nonCardExpensesTotal)}
+                  </div>
+                  <div className="text-[10px] font-num text-slate-500 mt-0.5">
+                    จ่ายแล้ว ฿{fmtCompact(cashflowCtx.nonCardPaidTotal)} · รอจ่าย ฿
+                    {fmtCompact(cashflowCtx.nonCardUnpaidTotal)}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200/80 p-2.5">
+                  <label
+                    htmlFor="alloc-reserve-buffer"
+                    className="block text-[11px] font-heading text-slate-500 mb-1"
+                  >
+                    กันเงินสำรองติดกระเป๋า (บาท)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="alloc-reserve-buffer"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="100"
+                      value={allocReserveInput}
+                      onChange={(e) => setAllocReserveInput(e.target.value)}
+                      placeholder="0"
+                      className="w-24 border border-slate-300 rounded px-2 py-1 text-xs font-num font-semibold text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {['0', '500', '1000'].map((buf) => (
+                        <button
+                          key={buf}
+                          type="button"
+                          onClick={() => setAllocReserveInput(buf)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-num border transition ${
+                            allocReserveInput === buf
+                              ? 'border-[#006A63] bg-[#E6F3F2] text-[#006A63] font-semibold'
+                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {buf === '0' ? 'ไม่กันเพิ่ม' : fmtCompact(Number(buf))}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-lg border border-slate-200/80 p-2.5">
+                  <div className="text-[11px] font-heading text-slate-500">
+                    เพดานงบจ่ายบัตรที่เหลือจริง
+                  </div>
+                  <div
+                    className={`text-sm sm:text-base font-num font-bold mt-0.5 ${
+                      cashflowCtx.canCoverAllMinimums
+                        ? 'text-[#006A63]'
+                        : 'text-rose-600'
+                    }`}
+                  >
+                    ฿{fmt(cashflowCtx.affordableCardBudget)}
+                  </div>
+                  <div className="text-[10px] font-num text-slate-500 mt-0.5">
+                    {cashflowCtx.affordableExtraAboveMin > 0
+                      ? `เหลือเติมเหนือขั้นต่ำ +฿${fmtCompact(
+                          cashflowCtx.affordableExtraAboveMin
+                        )}`
+                      : cashflowCtx.canCoverAllMinimums
+                      ? 'พอดีขั้นต่ำ ไม่มีส่วนเกินเติมเพิ่ม'
+                      : `ไม่พอขั้นต่ำ ขาด ฿${fmtCompact(
+                          Math.max(
+                            0,
+                            allocationPlan.totalMinimumRequired -
+                              cashflowCtx.rawAffordableAfterOtherExpenses
+                          )
+                        )}`}
+                  </div>
+                </div>
+              </div>
+
+              {showOtherExpensesList && cashflowCtx.topNonCardExpenses.length > 0 && (
+                <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-1.5 text-xs">
+                  <div className="font-heading font-semibold text-slate-700">
+                    รายจ่ายอื่นสูงสุดที่กันงบไว้ให้ก่อนแบ่งจ่ายบัตร:
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {cashflowCtx.topNonCardExpenses.map((exp) => (
+                      <div
+                        key={`${exp.id}-${exp.name}`}
+                        className="py-1.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 font-heading text-slate-700 truncate">
+                          {exp.name}{' '}
+                          <span className="text-[11px] text-slate-400">
+                            · {exp.category}
+                            {exp.isCarryOver ? ' · ค้างยกมา' : ''}
+                          </span>
+                        </div>
+                        <div className="shrink-0 font-num font-semibold text-slate-900">
+                          ฿{fmt(exp.amount)}{' '}
+                          <span
+                            className={`text-[10px] font-heading ${
+                              exp.isPaid ? 'text-[#0F766E]' : 'text-amber-700'
+                            }`}
+                          >
+                            ({exp.isPaid ? 'จ่ายแล้ว' : 'รอจ่าย'})
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Budget Input + Quick Presets + Strategy Switcher */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+              <div className="lg:col-span-6 space-y-2.5">
+                <div className="text-xs font-heading font-semibold text-slate-700">
+                  2) โหมดงบประมาณจ่ายบัตรเดือน {m}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 p-1 bg-slate-100 rounded-lg gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setAllocBudgetMode('auto_cashflow')}
+                    className={`px-2.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                      allocBudgetMode === 'auto_cashflow'
+                        ? 'bg-white text-[#006A63] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    สมดุลตามรายจ่ายจริง
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllocBudgetMode('extra')}
+                    className={`px-2.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                      allocBudgetMode === 'extra'
+                        ? 'bg-white text-[#006A63] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ลองเพิ่มโปะเอง (+฿)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllocBudgetMode('total');
+                      if (allocTotalBudgetInput.trim() === '') {
+                        setAllocTotalBudgetInput(
+                          String(Math.round(allocationPlan.budgetInput))
+                        );
+                      }
+                    }}
+                    className={`px-2.5 py-2 sm:py-1.5 text-xs font-heading font-semibold rounded-md transition ${
+                      allocBudgetMode === 'total'
+                        ? 'bg-white text-[#006A63] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    กำหนดงบรวมเอง
+                  </button>
+                </div>
+
+                {allocBudgetMode === 'auto_cashflow' ? (
+                  <div className="p-3 rounded-lg border border-slate-200 bg-white text-xs space-y-1">
+                    <div className="font-heading font-semibold text-slate-800 flex items-center justify-between gap-2">
+                      <span>ใช้งบจ่ายบัตรตามเงินเหลือจริงหลังหักรายจ่ายอื่น</span>
+                      <span className="font-num text-sm font-bold text-[#006A63]">
+                        ฿{fmt(cashflowCtx.affordableCardBudget)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-heading text-slate-500">
+                      {cashflowCtx.affordableExtraAboveMin > 0
+                        ? `เพียงพอสำหรับขั้นต่ำทุกใบ (฿${fmtCompact(
+                            allocationPlan.totalMinimumRequired
+                          )}) และเหลือเติมเพิ่มเหนือขั้นต่ำอีก +฿${fmtCompact(
+                            cashflowCtx.affordableExtraAboveMin
+                          )} โดยเดือนนี้ไม่ติดลบ`
+                        : cashflowCtx.canCoverAllMinimums
+                        ? `พอดีจ่ายขั้นต่ำรวม (฿${fmtCompact(
+                            allocationPlan.totalMinimumRequired
+                          )}) จึงยังไม่แนะนำให้โปะเพิ่มเกินตัวในเดือนนี้`
+                        : `รายจ่ายอื่นเดือนนี้สูง เหลือจ่ายบัตรได้ ฿${fmtCompact(
+                            cashflowCtx.affordableCardBudget
+                          )} (ควรปรับลดรายจ่ายอื่นหรือเพิ่มรายรับ ฿${fmtCompact(
+                            Math.max(
+                              0,
+                              allocationPlan.totalMinimumRequired -
+                                cashflowCtx.rawAffordableAfterOtherExpenses
+                            )
+                          )})`}
+                    </p>
+                  </div>
+                ) : allocBudgetMode === 'extra' ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-num font-bold text-[#006A63]">
+                          +฿
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="100"
+                          aria-label="เงินเพิ่มสำหรับจ่ายมากกว่าขั้นต่ำ"
+                          value={allocExtraInput}
+                          onChange={(e) => setAllocExtraInput(e.target.value)}
+                          placeholder="เช่น 500"
+                          className="w-full border border-slate-300 rounded-lg pl-9 pr-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-bold text-[#006A63] focus:outline-none focus:border-[#006A63]"
+                        />
+                      </div>
+                      <span className="text-xs font-num text-slate-500 whitespace-nowrap">
+                        งบจัดสรรรวม ={' '}
+                        <strong className="text-slate-900">
+                          ฿{fmt(allocationPlan.budgetInput)}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['0', '500', '1000', '2000'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAllocExtraInput(preset)}
+                          className={`px-2.5 py-1.5 min-h-[34px] text-xs font-num font-semibold rounded-md border transition ${
+                            allocExtraInput === preset
+                              ? 'border-[#006A63] bg-[#E6F3F2] text-[#006A63]'
+                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {preset === '0'
+                            ? 'จ่ายแค่ขั้นต่ำ'
+                            : `+฿${fmtCompact(Number(preset))}`}
+                        </button>
+                      ))}
+                      {cashflowCtx.affordableExtraAboveMin > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAllocExtraInput(
+                              String(Math.round(cashflowCtx.affordableExtraAboveMin))
+                            )
+                          }
+                          className="px-2.5 py-1.5 min-h-[34px] text-xs font-heading font-semibold rounded-md border border-[#006A63]/40 bg-[#E6F3F2]/70 text-[#006A63] hover:bg-[#E6F3F2] transition"
+                        >
+                          ตามเงินเหลือจริง (+฿
+                          {fmtCompact(cashflowCtx.affordableExtraAboveMin)})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-num font-bold text-slate-500">
+                          ฿
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="100"
+                          aria-label="งบประมาณรวมจ่ายบัตรเครดิตต่อเดือน"
+                          value={allocTotalBudgetInput}
+                          onChange={(e) =>
+                            setAllocTotalBudgetInput(e.target.value)
+                          }
+                          placeholder={String(
+                            Math.round(cashflowCtx.affordableCardBudget)
+                          )}
+                          className="w-full border border-slate-300 rounded-lg pl-8 pr-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAllocTotalBudgetInput(
+                            String(Math.round(cashflowCtx.affordableCardBudget))
+                          )
+                        }
+                        className="px-3 py-2 min-h-[42px] sm:min-h-0 text-xs font-heading font-semibold rounded-lg border border-[#006A63]/30 bg-[#E6F3F2]/50 hover:bg-[#E6F3F2] text-[#006A63] whitespace-nowrap"
+                      >
+                        เท่าเงินเหลือจริง (฿
+                        {fmtCompact(cashflowCtx.affordableCardBudget)})
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAllocTotalBudgetInput(
+                            String(Math.round(allocationPlan.totalMinimumRequired))
+                          )
+                        }
+                        className="px-2.5 py-1.5 min-h-[34px] text-xs font-num font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      >
+                        พอดีขั้นต่ำ (฿
+                        {fmtCompact(allocationPlan.totalMinimumRequired)})
+                      </button>
+                      {[500, 1000, 2000].map((addVal) => {
+                        const targetTotal = Math.round(
+                          allocationPlan.totalMinimumRequired + addVal
+                        );
+                        return (
+                          <button
+                            key={addVal}
+                            type="button"
+                            onClick={() =>
+                              setAllocTotalBudgetInput(String(targetTotal))
+                            }
+                            className="px-2.5 py-1.5 min-h-[34px] text-xs font-num font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          >
+                            ขั้นต่ำ +฿{fmtCompact(addVal)} (฿
+                            {fmtCompact(targetTotal)})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-6 space-y-2.5">
+                <div className="text-xs font-heading font-semibold text-slate-700">
+                  3) กลยุทธ์แบ่งเงินจ่ายเพิ่มเหนือขั้นต่ำ
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    {
+                      id: 'avalanche' as const,
+                      title: 'ลดดอกเบี้ยสูงสุด',
+                      sub: 'เน้นบัตรดอกเบี้ย % สูงก่อน',
+                    },
+                    {
+                      id: 'snowball' as const,
+                      title: 'ปิดบัตรเล็กไว',
+                      sub: 'เน้นบัตรยอดค้างน้อยปิดก่อน',
+                    },
+                    {
+                      id: 'balanced' as const,
+                      title: 'กระจายช่วยขั้นต่ำ',
+                      sub: 'แบ่งโปะทุกใบที่จ่ายขั้นต่ำ',
+                    },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAllocStrategy(opt.id)}
+                      className={`p-2.5 rounded-lg border text-left transition ${
+                        allocStrategy === opt.id
+                          ? 'border-[#006A63] bg-[#E6F3F2]/70'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div
+                        className={`text-xs font-heading font-bold ${
+                          allocStrategy === opt.id
+                            ? 'text-[#006A63]'
+                            : 'text-slate-900'
+                        }`}
+                      >
+                        {opt.title}
+                      </div>
+                      <div className="text-[11px] font-heading text-slate-500 mt-0.5">
+                        {opt.sub}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-600 cursor-pointer pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={allocUnpaidOnly}
+                    onChange={(e) => setAllocUnpaidOnly(e.target.checked)}
+                    className="w-4 h-4 accent-[#006A63] rounded"
+                  />
+                  <span>คำนวณเฉพาะบัตรที่ยังไม่ได้กด &quot;จ่ายแล้ว&quot; ในเดือน {m}</span>
+                </label>
+              </div>
+            </div>
+
+            {/* 4-Column Unboxed Hairline KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 pt-3.5 border-t border-slate-100">
+              <div>
+                <div className="text-[11px] sm:text-xs font-heading text-slate-500">
+                  ยอดขั้นต่ำรวมทุกบัตร
+                </div>
+                <div className="text-lg sm:text-2xl font-num font-bold text-slate-900 mt-0.5">
+                  ฿{fmt(allocationPlan.totalMinimumRequired)}
+                </div>
+                <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 font-heading">
+                  บัตรที่จ่ายขั้นต่ำอยู่{' '}
+                  <strong className="font-num text-amber-700">
+                    {allocationPlan.minimumPayingCount}
+                  </strong>{' '}
+                  ใบ
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] sm:text-xs font-heading text-slate-500">
+                  แบ่งจ่ายบัตรทั้งหมดในแผน
+                </div>
+                <div
+                  className={`text-lg sm:text-2xl font-num font-bold mt-0.5 ${
+                    allocationPlan.hasShortfall ||
+                    cashflowCtx.isPlanOverAffordableBudget
+                      ? 'text-rose-600'
+                      : 'text-[#006A63]'
+                  }`}
+                >
+                  ฿{fmt(allocationPlan.totalAllocated)}
+                </div>
+                <div className="text-[11px] sm:text-xs font-num mt-0.5">
+                  {allocationPlan.hasShortfall ? (
+                    <span className="text-rose-600 font-semibold">
+                      ต่ำกว่าขั้นต่ำรวม -฿
+                      {fmt(Math.abs(allocationPlan.budgetGapOrSurplus))}
+                    </span>
+                  ) : (
+                    <span className="text-[#0F766E] font-medium">
+                      จ่ายเพิ่มเหนือขั้นต่ำ +฿
+                      {fmt(allocationPlan.totalExtraAboveMin)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] sm:text-xs font-heading text-slate-500">
+                  คงเหลือสุทธิหลังรายจ่ายอื่น+บัตร
+                </div>
+                <div
+                  className={`text-lg sm:text-2xl font-num font-bold mt-0.5 ${
+                    cashflowCtx.projectedNetAfterPlan < 0
+                      ? 'text-rose-600'
+                      : 'text-[#0F766E]'
+                  }`}
+                >
+                  ฿{fmt(cashflowCtx.projectedNetAfterPlan)}
+                </div>
+                <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 font-heading">
+                  {cashflowCtx.projectedNetAfterPlan < 0
+                    ? 'ติดลบ (เกินงบหลังหักรายจ่ายอื่น)'
+                    : 'มีเงินเพียงพอสำหรับรายจ่ายอื่นทั้งหมด'}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] sm:text-xs font-heading text-slate-500">
+                  ประหยัดดอกเบี้ย / ปิดเร็วขึ้น
+                </div>
+                <div className="text-lg sm:text-2xl font-num font-bold text-[#0F766E] mt-0.5">
+                  ฿{fmt(allocationPlan.totalInterestSaved)}
+                </div>
+                <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 font-num">
+                  {allocationPlan.maxMonthsSaved > 0
+                    ? `เร็วขึ้นสูงสุด ${allocationPlan.maxMonthsSaved} เดือน`
+                    : 'เมื่อเติมยอดจ่ายเหนือขั้นต่ำ'}
+                </div>
+              </div>
+            </div>
+
+            {cashflowCtx.isPlanOverAffordableBudget && (
+              <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                <div className="flex items-start gap-2 text-amber-900 font-heading">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    งบจ่ายบัตรในแผนนี้ (<strong className="font-num">฿{fmt(allocationPlan.totalAllocated)}</strong>) เกินเงินที่เหลือจริงหลังหักรายจ่ายอื่นและเงินสำรอง (<strong className="font-num">฿{fmt(cashflowCtx.affordableCardBudget)}</strong>) อยู่{' '}
+                    <strong className="font-num">
+                      ฿{fmt(cashflowCtx.excessOverAffordableBudget)}
+                    </strong>{' '}
+                    อาจกระทบรายจ่ายอื่นในเดือน {m}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAllocBudgetMode('auto_cashflow')}
+                  className="shrink-0 px-3 py-1.5 rounded-md bg-white border border-amber-300 text-amber-900 font-heading font-semibold hover:bg-amber-100 whitespace-nowrap"
+                >
+                  ปรับกลับมาใช้ยอดสมดุลจริง (฿
+                  {fmtCompact(cashflowCtx.affordableCardBudget)})
+                </button>
+              </div>
+            )}
+
+            {allocationPlan.hasShortfall && (
+              <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                <div className="flex items-start gap-2 text-rose-800 font-heading">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                  <span>
+                    หลังหักรายจ่ายอื่นเดือน {m} (฿{fmt(cashflowCtx.nonCardExpensesTotal)}) เหลืองบสำหรับจ่ายบัตร{' '}
+                    <strong className="font-num">
+                      ฿{fmt(allocationPlan.budgetInput)}
+                    </strong>{' '}
+                    ซึ่งยังไม่พอจ่ายขั้นต่ำรวม (฿
+                    {fmt(allocationPlan.totalMinimumRequired)}) ขาดอีก{' '}
+                    <strong className="font-num">
+                      ฿{fmt(Math.abs(allocationPlan.budgetGapOrSurplus))}
+                    </strong>{' '}
+                    จึงเฉลี่ยยอดตามสัดส่วนขั้นต่ำและยัง ไม่แนะนำให้โปะเพิ่มเกินกำลังเดือนนี้
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllocBudgetMode('total');
+                    setAllocTotalBudgetInput(
+                      String(Math.round(allocationPlan.totalMinimumRequired))
+                    );
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-md bg-white border border-rose-300 text-rose-700 font-heading font-semibold hover:bg-rose-100 whitespace-nowrap"
+                >
+                  จำลองจ่ายครบขั้นต่ำ (฿
+                  {fmtCompact(allocationPlan.totalMinimumRequired)})
+                </button>
+              </div>
+            )}
+
+            {allocFeedback && (
+              <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 flex items-center justify-between gap-2 text-xs text-[#0F766E] font-heading">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{allocFeedback}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAllocFeedback('')}
+                  className="text-emerald-700 hover:text-emerald-950 p-1"
+                  aria-label="ปิดข้อความแจ้งเตือน"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Card Layout (md:hidden) */}
+          <div className="md:hidden space-y-3">
+            {sortedAllocatorItems.map((item) => {
+              const cardObj = cards.find((c) => c.id === item.cardId);
+              const targetApplyAmt =
+                item.recommendedExtraAboveMin > 0
+                  ? item.recommendedTotal
+                  : item.isPayingMinimum && item.benchmarkExtraAboveMin > 0
+                  ? item.benchmarkTotal
+                  : item.recommendedTotal;
+              const isAlreadyExact =
+                Math.abs(item.currentPayment - item.recommendedTotal) < 0.5;
+              return (
+                <div
+                  key={item.cardId}
+                  className="bg-white rounded-xl border border-slate-200 p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-heading text-slate-500 flex items-center gap-1.5">
+                        {item.isEligibleForAllocation && item.priorityOrder <= 12 && (
+                          <span className="font-num font-bold text-[#006A63]">
+                            อันดับ #{item.priorityOrder}
+                          </span>
+                        )}
+                        <span>{item.issuerLabel}</span>
+                        {item.isActiveMonthPaid && (
+                          <span className="text-[#0F766E] font-semibold">
+                            · จ่ายเดือนนี้แล้ว
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-base font-heading font-bold text-slate-900 truncate">
+                        {item.cardName}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-[11px] font-heading text-slate-500">
+                        หนี้คงค้าง
+                      </div>
+                      <div className="text-sm font-num font-bold text-orange-700">
+                        ฿{fmt(item.usedAmount)}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Inline Minimum & Interest Settings */}
+                  <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    <div>
+                      <label
+                        htmlFor={`alloc-mob-min-${item.cardId}`}
+                        className="block text-[11px] font-heading text-slate-600 mb-1"
+                      >
+                        ขั้นต่ำต่อเดือน (บาท) ·{' '}
+                        <span className="text-slate-400">
+                          {item.isConfiguredMinimum ? 'กำหนดเอง' : 'ประมาณ'}
+                        </span>
+                      </label>
+                      <CardInlineNumberInput
+                        id={`alloc-mob-min-${item.cardId}`}
+                        ariaLabel={`ยอดขั้นต่ำต่อเดือนของ${item.cardName}`}
+                        value={
+                          cardObj?.minimumPayment !== undefined
+                            ? cardObj.minimumPayment
+                            : item.minimumAmount
+                        }
+                        onCommit={(val) =>
+                          handleUpdateCardMinimumSettings(item.cardId, {
+                            minimumPayment: val,
+                          })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] text-base font-num font-semibold text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={`alloc-mob-apr-${item.cardId}`}
+                        className="block text-[11px] font-heading text-slate-600 mb-1"
+                      >
+                        ดอกเบี้ย (% ต่อปี)
+                      </label>
+                      <CardInlineNumberInput
+                        id={`alloc-mob-apr-${item.cardId}`}
+                        ariaLabel={`อัตราดอกเบี้ยต่อปีของ${item.cardName}`}
+                        value={item.interestRatePct}
+                        onCommit={(val) =>
+                          handleUpdateCardMinimumSettings(item.cardId, {
+                            interestRate: val,
+                          })
+                        }
+                        className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] text-base font-num font-semibold text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer py-1">
+                    <input
+                      type="checkbox"
+                      checked={item.isPayingMinimum}
+                      onChange={(e) =>
+                        handleUpdateCardMinimumSettings(item.cardId, {
+                          isMinimumPayMode: e.target.checked,
+                        })
+                      }
+                      className="w-4 h-4 accent-[#006A63] rounded"
+                    />
+                    <span>บัตรนี้กำลังจ่ายขั้นต่ำอยู่</span>
+                  </label>
+
+                  {/* Recommendation Box */}
+                  <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-heading text-slate-600">
+                        ขั้นต่ำ ฿{fmtCompact(item.minimumAmount)} → แนะนำจ่าย
+                      </span>
+                      <span className="text-base font-num font-bold text-[#006A63]">
+                        ฿{fmt(item.recommendedTotal)}
+                      </span>
+                    </div>
+
+                    {item.recommendedExtraAboveMin > 0 ? (
+                      <div className="text-xs font-heading font-semibold text-[#0F766E]">
+                        มากกว่าขั้นต่ำ +฿{fmt(item.recommendedExtraAboveMin)}
+                        {item.monthsSaved > 0 &&
+                          ` · ปิดเร็วขึ้น ${item.monthsSaved} ด. (ประหยัดดอก ฿${fmtCompact(
+                            item.interestSaved
+                          )})`}
+                      </div>
+                    ) : item.isPayingMinimum && item.benchmarkExtraAboveMin > 0 ? (
+                      <div className="text-xs font-heading text-amber-800">
+                        แนะนำเติมมากกว่าขั้นต่ำอีก{' '}
+                        <strong className="font-num">
+                          +฿{fmt(item.benchmarkExtraAboveMin)}
+                        </strong>{' '}
+                        (เป็น{' '}
+                        <strong className="font-num">
+                          ฿{fmt(item.benchmarkTotal)}
+                        </strong>
+                        ){item.benchmarkMonthsSaved > 0
+                          ? ` จะปิดไวขึ้น ${item.benchmarkMonthsSaved} ด. ประหยัดดอก ฿${fmtCompact(
+                              item.benchmarkInterestSaved
+                            )}`
+                          : ''}
+                      </div>
+                    ) : (
+                      <div className="text-xs font-heading text-slate-500">
+                        {item.reasonText}
+                      </div>
+                    )}
+
+                    {item.warningText && (
+                      <div className="text-[11px] font-heading text-rose-600 pt-1 border-t border-slate-200/80">
+                        {item.warningText}
+                      </div>
+                    )}
+                  </div>
+
+                  {item.isEligibleForAllocation && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-xs font-num text-slate-500">
+                        ยอดเดือน {m} ปัจจุบัน: ฿{fmt(item.currentPayment)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleApplyCardRecommendation(
+                            item.cardId,
+                            targetApplyAmt,
+                            item.cardName
+                          )
+                        }
+                        className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-heading font-semibold transition whitespace-nowrap ${
+                          isAlreadyExact && item.recommendedExtraAboveMin > 0
+                            ? 'border border-emerald-200 bg-emerald-50 text-[#0F766E]'
+                            : 'bg-[#006A63] hover:bg-[#004D48] text-white'
+                        }`}
+                      >
+                        {isAlreadyExact && item.recommendedExtraAboveMin > 0
+                          ? 'ตรงยอดแนะนำแล้ว'
+                          : `ใช้ยอด ฿${fmtCompact(targetApplyAmt)}`}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop High-Density Allocation Table (hidden md:block) */}
+          <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-heading font-bold text-slate-900">
+                  ตารางแนะนำการแบ่งเงินจ่าย &amp; เติมยอดเหนือขั้นต่ำรายบัตร
+                </h3>
+                <p className="text-xs text-slate-500">
+                  แก้ไขยอดขั้นต่ำ (บาท) อัตราดอกเบี้ย (%) และติ๊กบัตรที่จ่ายขั้นต่ำได้โดยตรงในตาราง
+                </p>
+              </div>
+              <div className="text-xs font-num text-slate-500">
+                รวมยอดจ่ายเดิมเดือนนี้ ฿{fmt(allocationPlan.totalCurrentPayment)} →
+                แนะนำรวม ฿{fmt(allocationPlan.totalAllocated)}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-heading text-slate-500 uppercase tracking-wide">
+                    <th className="py-2.5 pl-5 pr-2 text-left">บัตร / หนี้คงค้าง</th>
+                    <th className="py-2.5 px-2 text-left">ขั้นต่ำ/ด. (บาท)</th>
+                    <th className="py-2.5 px-2 text-center">ดอกเบี้ย %</th>
+                    <th className="py-2.5 px-2 text-center">จ่ายขั้นต่ำอยู่</th>
+                    <th className="py-2.5 px-2 text-right">จ่ายปัจจุบัน ({m})</th>
+                    <th className="py-2.5 px-2 text-right">แนะนำให้จ่าย</th>
+                    <th className="py-2.5 px-2 text-left">ผลลัพธ์ &amp; ความคุ้มค่า</th>
+                    <th className="py-2.5 pl-2 pr-5 text-right">ปรับใช้</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sortedAllocatorItems.map((item) => {
+                    const cardObj = cards.find((c) => c.id === item.cardId);
+                    const targetApplyAmt =
+                      item.recommendedExtraAboveMin > 0
+                        ? item.recommendedTotal
+                        : item.isPayingMinimum && item.benchmarkExtraAboveMin > 0
+                        ? item.benchmarkTotal
+                        : item.recommendedTotal;
+                    const isAlreadyExact =
+                      Math.abs(item.currentPayment - item.recommendedTotal) < 0.5;
+                    return (
+                      <tr
+                        key={item.cardId}
+                        className={`hover:bg-slate-50/60 transition ${
+                          !item.isEligibleForAllocation ? 'opacity-65' : ''
+                        }`}
+                      >
+                        <td className="py-3 pl-5 pr-2 align-top">
+                          <div className="font-heading font-semibold text-slate-900 flex items-center gap-1.5">
+                            {item.isEligibleForAllocation &&
+                              item.priorityOrder <= 12 && (
+                                <span className="font-num text-[11px] font-bold text-[#006A63]">
+                                  #{item.priorityOrder}
+                                </span>
+                              )}
+                            <span>{item.cardName}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-num mt-0.5">
+                            หนี้คงค้าง ฿{fmt(item.usedAmount)}
+                            {item.isActiveMonthPaid ? ' · จ่ายเดือนนี้แล้ว' : ''}
+                          </div>
+                          {item.warningText && (
+                            <div className="text-[11px] font-heading text-rose-600 mt-1 max-w-xs">
+                              {item.warningText}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-2 align-top">
+                          <div className="w-28">
+                            <CardInlineNumberInput
+                              id={`alloc-desk-min-${item.cardId}`}
+                              ariaLabel={`ยอดขั้นต่ำต่อเดือนของ${item.cardName}`}
+                              value={
+                                cardObj?.minimumPayment !== undefined
+                                  ? cardObj.minimumPayment
+                                  : item.minimumAmount
+                              }
+                              onCommit={(val) =>
+                                handleUpdateCardMinimumSettings(item.cardId, {
+                                  minimumPayment: val,
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs font-num font-semibold text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
+                            />
+                            <div className="text-[10px] font-heading text-slate-400 mt-0.5">
+                              {item.isConfiguredMinimum
+                                ? 'กำหนดเอง'
+                                : 'ประมาณอัตโนมัติ'}
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-2 align-top text-center">
+                          <div className="w-20 mx-auto">
+                            <CardInlineNumberInput
+                              id={`alloc-desk-apr-${item.cardId}`}
+                              ariaLabel={`อัตราดอกเบี้ยต่อปีของ${item.cardName}`}
+                              value={item.interestRatePct}
+                              onCommit={(val) =>
+                                handleUpdateCardMinimumSettings(item.cardId, {
+                                  interestRate: val,
+                                })
+                              }
+                              className="w-full border border-slate-300 rounded-md px-2 py-1 text-xs font-num font-semibold text-center text-slate-900 bg-white focus:outline-none focus:border-[#006A63]"
+                            />
+                            <div className="text-[10px] font-heading text-slate-400 mt-0.5">
+                              %/ปี
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-2 align-top text-center">
+                          <label className="inline-flex flex-col items-center gap-1 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              checked={item.isPayingMinimum}
+                              onChange={(e) =>
+                                handleUpdateCardMinimumSettings(item.cardId, {
+                                  isMinimumPayMode: e.target.checked,
+                                })
+                              }
+                              aria-label={`${item.cardName} จ่ายขั้นต่ำอยู่`}
+                              className="w-4 h-4 accent-[#006A63] rounded"
+                            />
+                            <span
+                              className={`text-[10px] font-heading font-medium ${
+                                item.isPayingMinimum
+                                  ? 'text-amber-700'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {item.isPayingMinimum ? 'ขั้นต่ำอยู่' : 'ปกติ'}
+                            </span>
+                          </label>
+                        </td>
+
+                        <td className="py-3 px-2 align-top text-right font-num text-slate-700">
+                          ฿{fmt(item.currentPayment)}
+                        </td>
+
+                        <td className="py-3 px-2 align-top text-right">
+                          <div className="font-num font-bold text-sm text-[#006A63]">
+                            ฿{fmt(item.recommendedTotal)}
+                          </div>
+                          {item.recommendedExtraAboveMin > 0 ? (
+                            <div className="text-[11px] font-num font-semibold text-[#0F766E] mt-0.5">
+                              +฿{fmt(item.recommendedExtraAboveMin)} เหนือขั้นต่ำ
+                            </div>
+                          ) : item.isPayingMinimum &&
+                            item.benchmarkExtraAboveMin > 0 ? (
+                            <div className="text-[11px] font-num font-semibold text-amber-700 mt-0.5">
+                              ควรเติม +฿{fmtCompact(item.benchmarkExtraAboveMin)} (฿
+                              {fmtCompact(item.benchmarkTotal)})
+                            </div>
+                          ) : (
+                            <div className="text-[10px] font-num text-slate-400 mt-0.5">
+                              เท่ากับขั้นต่ำ
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-2 align-top max-w-xs">
+                          <div className="text-[11px] font-heading text-slate-700">
+                            {item.reasonText}
+                          </div>
+                          {item.usedAmount > 0 && (
+                            <div className="text-[11px] font-num text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                แค่ขั้นต่ำ:{' '}
+                                {item.minOnlyNeverEnds
+                                  ? 'ต้นไม่ลด'
+                                  : `${item.minOnlyMonths} ด.`}
+                              </span>
+                              {item.monthsSaved > 0 ? (
+                                <span className="inline-flex items-center gap-0.5 text-[#0F766E] font-semibold">
+                                  <TrendingDown className="w-3 h-3" />
+                                  ปิดไวขึ้น {item.monthsSaved} ด. (ประหยัด ฿
+                                  {fmtCompact(item.interestSaved)})
+                                </span>
+                              ) : item.isPayingMinimum &&
+                                item.benchmarkMonthsSaved > 0 ? (
+                                <span className="text-amber-700 font-medium">
+                                  หากจ่าย ฿{fmtCompact(item.benchmarkTotal)} เร็วขึ้น{' '}
+                                  {item.benchmarkMonthsSaved} ด.
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="py-3 pl-2 pr-5 align-top text-right">
+                          {item.isEligibleForAllocation ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleApplyCardRecommendation(
+                                  item.cardId,
+                                  targetApplyAmt,
+                                  item.cardName
+                                )
+                              }
+                              className={`px-3 py-1.5 rounded-md text-xs font-heading font-semibold transition whitespace-nowrap ${
+                                isAlreadyExact &&
+                                item.recommendedExtraAboveMin > 0
+                                  ? 'border border-emerald-200 bg-emerald-50 text-[#0F766E]'
+                                  : 'bg-[#006A63] hover:bg-[#004D48] text-white'
+                              }`}
+                            >
+                              {isAlreadyExact &&
+                              item.recommendedExtraAboveMin > 0
+                                ? 'ใช้อยู่'
+                                : `ใช้ ฿${fmtCompact(targetApplyAmt)}`}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-heading text-slate-400">
+                              -
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Payoff Comparison Chart & Priority Table */}
@@ -2629,6 +3966,61 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                 </div>
               </div>
 
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="single-card-min-pay"
+                      className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                    >
+                      ยอดขั้นต่ำต่อเดือน (บาท)
+                    </label>
+                    <input
+                      id="single-card-min-pay"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={draftMinimumPayment}
+                      onChange={(e) => setDraftMinimumPayment(e.target.value)}
+                      placeholder="ประมาณ 10% ของยอดค้าง"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="single-card-apr"
+                      className="block text-xs font-heading font-medium text-slate-600 mb-1"
+                    >
+                      ดอกเบี้ย (% ต่อปี)
+                    </label>
+                    <input
+                      id="single-card-apr"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={draftInterestRate}
+                      onChange={(e) => setDraftInterestRate(e.target.value)}
+                      placeholder="เช่น 16"
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
+                    />
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draftIsMinimumPayMode}
+                    onChange={(e) => setDraftIsMinimumPayMode(e.target.checked)}
+                    className="w-4 h-4 accent-[#006A63] rounded"
+                  />
+                  <span>
+                    บัตรนี้กำลังจ่ายขั้นต่ำอยู่ (แสดงคำแนะนำให้จ่ายมากกว่าขั้นต่ำ)
+                  </span>
+                </label>
+              </div>
+
               {singleEditError && (
                 <div className="text-xs font-heading text-rose-600">
                   {singleEditError}
@@ -2913,6 +4305,9 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                     balanceMode: 'schedule',
                     customBalance: '',
                     monthPayment: '',
+                    minimumPayment: '',
+                    interestRate: '16',
+                    isMinimumPayMode: false,
                   };
                   const isShared = isSharedLimitCard(c.id);
                   return (
@@ -3035,6 +4430,68 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
                           placeholder="0"
                           className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num font-semibold text-slate-900 focus:outline-none focus:border-[#006A63]"
                         />
+                      </div>
+
+                      <div className="sm:col-span-12 pt-2 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-12 gap-3 items-center">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[11px] font-heading text-slate-500 mb-1">
+                            ยอดขั้นต่ำ/ด. (บาท)
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.01"
+                            value={d.minimumPayment}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) => ({
+                                ...prev,
+                                [c.id]: { ...d, minimumPayment: e.target.value },
+                              }))
+                            }
+                            placeholder="ประมาณ 10%"
+                            className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[11px] font-heading text-slate-500 mb-1">
+                            ดอกเบี้ย (%/ปี)
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="0.1"
+                            value={d.interestRate}
+                            onChange={(e) =>
+                              setBatchDrafts((prev) => ({
+                                ...prev,
+                                [c.id]: { ...d, interestRate: e.target.value },
+                              }))
+                            }
+                            placeholder="16"
+                            className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 min-h-[42px] sm:min-h-0 text-base sm:text-sm font-num focus:outline-none focus:border-[#006A63]"
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-5 flex items-center pt-1 sm:pt-4">
+                          <label className="inline-flex items-center gap-2 text-xs font-heading text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={d.isMinimumPayMode}
+                              onChange={(e) =>
+                                setBatchDrafts((prev) => ({
+                                  ...prev,
+                                  [c.id]: {
+                                    ...d,
+                                    isMinimumPayMode: e.target.checked,
+                                  },
+                                }))
+                              }
+                              className="w-4 h-4 accent-[#006A63] rounded"
+                            />
+                            <span>จ่ายขั้นต่ำอยู่</span>
+                          </label>
+                        </div>
                       </div>
                     </div>
                   );

@@ -1,6 +1,12 @@
 import {
   BudgetCategory,
   BudgetState,
+  CardAllocationBudgetMode,
+  CardAllocationCashflowContext,
+  CardAllocationItem,
+  CardAllocationNonCardExpenseSummary,
+  CardAllocationPlan,
+  CardAllocationStrategy,
   CreditCardConfig,
   CreditCardId,
   CreditCardInstallment,
@@ -572,6 +578,15 @@ export function resolveCreditCards(
       found &&
       (found.linkedExpenseId === null ||
         typeof found.linkedExpenseId === 'number');
+    const hasMinPay =
+      typeof found?.minimumPayment === 'number' &&
+      Number.isFinite(found.minimumPayment) &&
+      found.minimumPayment >= 0;
+    const hasInterest =
+      typeof found?.interestRate === 'number' &&
+      Number.isFinite(found.interestRate) &&
+      found.interestRate >= 0;
+    const hasMinMode = typeof found?.isMinimumPayMode === 'boolean';
     return {
       ...def,
       creditLimit: Math.max(0, Number(found?.creditLimit) || 0),
@@ -588,6 +603,9 @@ export function resolveCreditCards(
       found.linkedExpenseName.trim()
         ? { linkedExpenseName: found.linkedExpenseName.trim() }
         : {}),
+      ...(hasMinPay ? { minimumPayment: round2(found!.minimumPayment!) } : {}),
+      ...(hasInterest ? { interestRate: round2(found!.interestRate!) } : {}),
+      ...(hasMinMode ? { isMinimumPayMode: found!.isMinimumPayMode } : {}),
     };
   });
 
@@ -609,6 +627,15 @@ export function resolveCreditCards(
     seenIds.add(id);
     const hasExplicitLink =
       raw.linkedExpenseId === null || typeof raw.linkedExpenseId === 'number';
+    const hasMinPay =
+      typeof raw.minimumPayment === 'number' &&
+      Number.isFinite(raw.minimumPayment) &&
+      raw.minimumPayment >= 0;
+    const hasInterest =
+      typeof raw.interestRate === 'number' &&
+      Number.isFinite(raw.interestRate) &&
+      raw.interestRate >= 0;
+    const hasMinMode = typeof raw.isMinimumPayMode === 'boolean';
     customCards.push({
       id,
       name: rawName,
@@ -631,6 +658,9 @@ export function resolveCreditCards(
       raw.linkedExpenseName.trim()
         ? { linkedExpenseName: raw.linkedExpenseName.trim() }
         : {}),
+      ...(hasMinPay ? { minimumPayment: round2(raw.minimumPayment!) } : {}),
+      ...(hasInterest ? { interestRate: round2(raw.interestRate!) } : {}),
+      ...(hasMinMode ? { isMinimumPayMode: raw.isMinimumPayMode } : {}),
     });
   });
 
@@ -1618,17 +1648,59 @@ function computeSingleCardBaseMetrics(
     }
   } else {
     if (referenceMonthlyPayment > 0) {
-      remainingMonths = Math.ceil(usedAmount / referenceMonthlyPayment);
-      const activeSeq = buildFutureMonthSequence(
-        state.months,
-        m,
-        remainingMonths + 6
-      );
-      const startIdx = isActiveMonthPaid ? 1 : 0;
-      const endEntry = activeSeq[startIdx + remainingMonths - 1];
-      estimatedEndMonth = endEntry?.month || null;
+      const hasConfiguredApr =
+        typeof card.interestRate === 'number' &&
+        Number.isFinite(card.interestRate) &&
+        card.interestRate >= 0;
+      const onlyZeroInst =
+        activeInsts.length > 0 &&
+        generalUsedAmount <= 0 &&
+        installments
+          .filter((i) => i.remainingMonths > 0)
+          .every((i) => i.isZeroInterest);
+      const effApr = hasConfiguredApr
+        ? Number(card.interestRate)
+        : onlyZeroInst
+        ? 0
+        : 16;
+
+      if (effApr > 0) {
+        const revSim = simulateRevolvingPayoff(
+          usedAmount,
+          referenceMonthlyPayment,
+          effApr
+        );
+        if (revSim.neverEnds) {
+          remainingMonths = null;
+          estimatedEndMonth = null;
+          hasInfiniteOrOpenEnd = true;
+        } else {
+          remainingMonths = revSim.months;
+          const activeSeq = buildFutureMonthSequence(
+            state.months,
+            m,
+            remainingMonths + 6
+          );
+          const startIdx = isActiveMonthPaid ? 1 : 0;
+          const endEntry = activeSeq[startIdx + remainingMonths - 1];
+          estimatedEndMonth = endEntry?.month || null;
+        }
+      } else {
+        remainingMonths = Math.ceil(usedAmount / referenceMonthlyPayment);
+        const activeSeq = buildFutureMonthSequence(
+          state.months,
+          m,
+          remainingMonths + 6
+        );
+        const startIdx = isActiveMonthPaid ? 1 : 0;
+        const endEntry = activeSeq[startIdx + remainingMonths - 1];
+        estimatedEndMonth = endEntry?.month || null;
+      }
     }
-    if (installmentsMaxRemainingMonths > (remainingMonths || 0)) {
+    if (
+      !hasInfiniteOrOpenEnd &&
+      installmentsMaxRemainingMonths > (remainingMonths || 0)
+    ) {
       const longestInst = activeInsts.reduce<ComputedInstallmentView | null>(
         (best, cur) =>
           !best || cur.remainingMonths > best.remainingMonths ? cur : best,
@@ -2238,6 +2310,16 @@ export function computeDynamicDebtPortfolio(
       strategy = `ชำระรอบเดือนละ ฿${fmt(monthly)} งดก่อหนี้เพิ่มและหากมีเงินเหลือแนะนำโปะตัดต้น`;
     }
 
+    const effApr =
+      cm.card.balanceMode === 'custom' ||
+      cm.card.isMinimumPayMode ||
+      (typeof cm.card.interestRate === 'number' && cm.card.interestRate > 0)
+        ? estimateCardDefaultInterestRate(cm)
+        : 0;
+    const cardActiveMonthSettled =
+      cm.isActiveMonthPaid ||
+      (cm.linkedExpense ? cm.activeMonthPayment <= 0 : false);
+
     entries.push({
       id: `card:${cm.card.id}`,
       name: cm.card.name,
@@ -2253,6 +2335,8 @@ export function computeDynamicDebtPortfolio(
       urgency,
       urgencyLevel,
       strategy,
+      isActiveMonthPaid: cardActiveMonthSettled,
+      annualInterestRate: effApr,
       score,
     });
   });
@@ -2388,6 +2472,10 @@ export function computeDynamicDebtPortfolio(
       }`;
     }
 
+    const activeMonAmt = Number(exp.amounts?.[activeMon]) || 0;
+    const expActiveMonthSettled =
+      activeMonAmt > 0 ? Boolean(exp.paid?.[activeMon]) : true;
+
     entries.push({
       id: `exp:${exp.id}`,
       name: exp.name,
@@ -2401,6 +2489,8 @@ export function computeDynamicDebtPortfolio(
       urgency,
       urgencyLevel,
       strategy,
+      isActiveMonthPaid: expActiveMonthSettled,
+      annualInterestRate: 0,
       score,
     });
   });
@@ -2591,6 +2681,7 @@ export function computeProjectionForecast(
     balance: d.remainingBalance,
     monthlyPayment: d.monthlyPayment,
     hasOpenEnd: Boolean(d.hasOpenEnd),
+    skipActiveMonthDeduction: Boolean(d.isActiveMonthPaid),
   }));
 
   const rows: ProjectionMonthRow[] = [];
@@ -2730,9 +2821,11 @@ export function computeProjectionForecast(
     }
 
     // Check debt payoffs for this month (starting from activeIdx onward)
+    // Skip activeIdx deduction if that debt's activeMonth payment was already marked paid
     if (idx >= activeIdx) {
       debtStates.forEach((d) => {
         if (d.hasOpenEnd || d.balance <= 0) return;
+        if (idx === activeIdx && d.skipActiveMonthDeduction) return;
         const pay = Math.min(d.balance, Math.max(0, d.monthlyPayment));
         if (pay > 0) {
           const prevBal = d.balance;
@@ -2834,7 +2927,7 @@ export function simulateDebtPayoffWhatIf(
   params: {
     extraMonthlyPayoff: number;
     expenseReduction: number;
-    strategy: 'snowball' | 'highest-payment' | 'priority-order';
+    strategy: 'snowball' | 'avalanche' | 'highest-payment' | 'priority-order';
     horizonMonths?: number;
     itemOverrides?: Record<string, DebtSimulationItemOverride>;
   }
@@ -2860,6 +2953,10 @@ export function simulateDebtPayoffWhatIf(
         d.monthlyPayment > 0
           ? round2(d.monthlyPayment)
           : round2(effectiveBalance);
+      const annualInterestRate = Math.max(
+        0,
+        round2(Number(d.annualInterestRate) || 0)
+      );
       const extraMonthly = Math.max(0, round2(Number(ov?.extraMonthly) || 0));
       const pinnedFirst = Boolean(ov?.pinnedFirst);
       return {
@@ -2868,11 +2965,17 @@ export function simulateDebtPayoffWhatIf(
         portfolioBalance,
         effectiveBalance,
         monthlyPayment,
+        annualInterestRate,
         extraMonthly,
         pinnedFirst,
       };
     })
-    .filter((item) => item.portfolioBalance > 0 || item.effectiveBalance > 0 || item.monthlyPayment > 0);
+    .filter(
+      (item) =>
+        item.portfolioBalance > 0 ||
+        item.effectiveBalance > 0 ||
+        item.monthlyPayment > 0
+    );
 
   const activeSimItems = preparedItems.filter(
     (item) =>
@@ -2912,14 +3015,25 @@ export function simulateDebtPayoffWhatIf(
     initialBalance: number;
     balance: number;
     monthlyPayment: number;
+    annualInterestRate: number;
     extraMonthly: number;
     pinnedFirst: boolean;
     paidOffMonthIdx: number | null;
+    totalInterest: number;
   };
 
   const sortOrder = (a: SimDebt, b: SimDebt) => {
     if (a.pinnedFirst !== b.pinnedFirst) {
       return a.pinnedFirst ? -1 : 1;
+    }
+    if (params.strategy === 'avalanche') {
+      if (b.annualInterestRate !== a.annualInterestRate) {
+        return b.annualInterestRate - a.annualInterestRate;
+      }
+      if (a.initialBalance !== b.initialBalance) {
+        return a.initialBalance - b.initialBalance;
+      }
+      return a.rank - b.rank;
     }
     if (params.strategy === 'highest-payment') {
       if (b.monthlyPayment !== a.monthlyPayment) {
@@ -2944,9 +3058,11 @@ export function simulateDebtPayoffWhatIf(
       initialBalance: item.effectiveBalance,
       balance: item.effectiveBalance,
       monthlyPayment: item.monthlyPayment,
+      annualInterestRate: item.annualInterestRate,
       extraMonthly: 0,
       pinnedFirst: item.pinnedFirst,
       paidOffMonthIdx: null,
+      totalInterest: 0,
     }))
     .sort(sortOrder);
 
@@ -2958,9 +3074,11 @@ export function simulateDebtPayoffWhatIf(
       initialBalance: item.effectiveBalance,
       balance: item.effectiveBalance,
       monthlyPayment: item.monthlyPayment,
+      annualInterestRate: item.annualInterestRate,
       extraMonthly: item.extraMonthly,
       pinnedFirst: item.pinnedFirst,
       paidOffMonthIdx: null,
+      totalInterest: 0,
     }))
     .sort(sortOrder);
 
@@ -2982,10 +3100,15 @@ export function simulateDebtPayoffWhatIf(
   for (let mIdx = 0; mIdx < maxSimMonths; mIdx++) {
     const monLabel = futureSeq[mIdx]?.month || `+${mIdx + 1}ด.`;
 
-    // Baseline month step
+    // Baseline month step (accrue monthly interest once on remaining balance, then pay regular monthlyPayment)
     let basePaidThisMonth = 0;
     baseDebts.forEach((d) => {
       if (d.balance <= 0) return;
+      if (d.annualInterestRate > 0) {
+        const interest = round2(d.balance * (d.annualInterestRate / 100 / 12));
+        d.balance = round2(d.balance + interest);
+        d.totalInterest = round2(d.totalInterest + interest);
+      }
       const p = Math.min(d.balance, d.monthlyPayment);
       d.balance = round2(Math.max(0, d.balance - p));
       basePaidThisMonth += p;
@@ -2998,10 +3121,11 @@ export function simulateDebtPayoffWhatIf(
       baselinePayoffMonths = mIdx + 1;
     }
 
-    // What-If Snowball month step:
+    // What-If Snowball/Avalanche month step:
+    // 0) Accrue monthly interest once on active balances
     // 1) All active debts get their regular monthlyPayment
-    // 2) Active debts with per-item extraMonthly get their targeted boost first (excess overflows into snowball pool)
-    // 3) Global extra budget + freed monthlyPayment + freed item extras from closed debts cascade in priority order
+    // 2) Active debts with per-item extraMonthly get their targeted boost first (excess overflows into pool)
+    // 3) Global extra budget + freed monthlyPayment + freed item extras from closed debts cascade in strategy order
     const closedBeforeStep = new Set(
       simDebts.filter((d) => d.balance <= 0).map((d) => d.id)
     );
@@ -3013,6 +3137,11 @@ export function simulateDebtPayoffWhatIf(
 
     simDebts.forEach((d) => {
       if (d.balance <= 0) return;
+      if (d.annualInterestRate > 0) {
+        const interest = round2(d.balance * (d.annualInterestRate / 100 / 12));
+        d.balance = round2(d.balance + interest);
+        d.totalInterest = round2(d.totalInterest + interest);
+      }
       const p = Math.min(d.balance, d.monthlyPayment);
       d.balance = round2(Math.max(0, d.balance - p));
       simPaidThisMonth += p;
@@ -3102,6 +3231,16 @@ export function simulateDebtPayoffWhatIf(
       ? futureSeq[simulatedPayoffMonths - 1]?.month || null
       : null;
 
+  const baselineTotalInterest = round2(
+    baseDebts.reduce((s, d) => s + d.totalInterest, 0)
+  );
+  const simulatedTotalInterest = round2(
+    simDebts.reduce((s, d) => s + d.totalInterest, 0)
+  );
+  const totalInterestSaved = round2(
+    Math.max(0, baselineTotalInterest - simulatedTotalInterest)
+  );
+
   const itemResults: DebtSimulationPerItemResult[] = preparedItems.map((item) => {
     const bDebt = baseDebts.find((b) => b.id === item.debt.id);
     const sDebt = simDebts.find((s) => s.id === item.debt.id);
@@ -3117,6 +3256,8 @@ export function simulateDebtPayoffWhatIf(
         : sIdx !== null && bIdx === null
         ? Math.max(1, maxSimMonths - sIdx)
         : 0;
+    const bInt = round2(bDebt?.totalInterest || 0);
+    const sInt = round2(sDebt?.totalInterest || 0);
     return {
       id: item.debt.id,
       name: item.debt.name,
@@ -3127,6 +3268,7 @@ export function simulateDebtPayoffWhatIf(
       portfolioBalance: item.portfolioBalance,
       effectiveBalance: item.effectiveBalance,
       monthlyPayment: item.monthlyPayment,
+      annualInterestRate: item.annualInterestRate,
       extraMonthly: item.extraMonthly,
       pinnedFirst: item.pinnedFirst,
       baselinePayoffMonths: bMonths,
@@ -3134,6 +3276,9 @@ export function simulateDebtPayoffWhatIf(
       simulatedPayoffMonths: sMonths,
       simulatedPayoffMonth: sLabel,
       monthsSaved: saved,
+      baselineTotalInterest: bInt,
+      simulatedTotalInterest: sInt,
+      interestSaved: round2(Math.max(0, bInt - sInt)),
     };
   });
 
@@ -3161,6 +3306,9 @@ export function simulateDebtPayoffWhatIf(
     monthsSaved,
     baselineDebtFreeMonth,
     simulatedDebtFreeMonth,
+    baselineTotalInterest,
+    simulatedTotalInterest,
+    totalInterestSaved,
     nextPayoffShift,
     totalFiniteDebt,
     totalAllPortfolioDebt,
@@ -3173,6 +3321,663 @@ export function simulateDebtPayoffWhatIf(
     monthlyComparison,
   };
 }
+
+export function estimateCardDefaultInterestRate(
+  cm: ComputedCreditCardMetrics
+): number {
+  if (
+    typeof cm.card.interestRate === 'number' &&
+    Number.isFinite(cm.card.interestRate) &&
+    cm.card.interestRate >= 0
+  ) {
+    return round2(cm.card.interestRate);
+  }
+  const hasOnlyZeroInst =
+    cm.activeInstallmentsCount > 0 &&
+    cm.generalUsedAmount <= 0 &&
+    cm.installments
+      .filter((i) => i.remainingMonths > 0)
+      .every((i) => i.isZeroInterest);
+  if (hasOnlyZeroInst) {
+    return 0;
+  }
+  return 16;
+}
+
+export function estimateCardDefaultMinimum(
+  cm: ComputedCreditCardMetrics
+): { amount: number; isConfigured: boolean } {
+  if (
+    typeof cm.card.minimumPayment === 'number' &&
+    Number.isFinite(cm.card.minimumPayment) &&
+    cm.card.minimumPayment >= 0
+  ) {
+    return {
+      amount: round2(cm.card.minimumPayment),
+      isConfigured: true,
+    };
+  }
+  if (cm.usedAmount <= 0) {
+    return { amount: 0, isConfigured: false };
+  }
+  if (cm.generalUsedAmount <= 0 && cm.installmentsMonthlyTotal > 0) {
+    return {
+      amount: Math.min(cm.usedAmount, round2(cm.installmentsMonthlyTotal)),
+      isConfigured: false,
+    };
+  }
+  const estimated = round2(
+    Math.max(500, cm.generalUsedAmount * 0.1 + cm.installmentsMonthlyTotal)
+  );
+  return {
+    amount: Math.min(cm.usedAmount, estimated),
+    isConfigured: false,
+  };
+}
+
+export function simulateRevolvingPayoff(
+  balance: number,
+  monthlyPayment: number,
+  annualRatePct: number
+): {
+  months: number;
+  totalInterest: number;
+  neverEnds: boolean;
+  firstMonthInterest: number;
+} {
+  const b0 = Math.max(0, Number(balance) || 0);
+  const pmt = Math.max(0, Number(monthlyPayment) || 0);
+  const r = Math.max(0, Number(annualRatePct) || 0) / 100 / 12;
+  const firstMonthInterest = round2(b0 * r);
+
+  if (b0 <= 0) {
+    return { months: 0, totalInterest: 0, neverEnds: false, firstMonthInterest: 0 };
+  }
+  if (pmt <= 0 || pmt <= b0 * r + 0.5) {
+    return {
+      months: 240,
+      totalInterest: round2(b0 * r * 120),
+      neverEnds: true,
+      firstMonthInterest,
+    };
+  }
+
+  let rem = b0;
+  let months = 0;
+  let totalInterest = 0;
+  const MAX_MONTHS = 240;
+
+  while (rem > 0.01 && months < MAX_MONTHS) {
+    months += 1;
+    const interest = rem * r;
+    totalInterest += interest;
+    const principalPlusInt = rem + interest;
+    const actualPay = Math.min(principalPlusInt, pmt);
+    rem = principalPlusInt - actualPay;
+  }
+
+  return {
+    months,
+    totalInterest: round2(totalInterest),
+    neverEnds: rem > 1 || months >= MAX_MONTHS,
+    firstMonthInterest,
+  };
+}
+
+export function computeCardPaymentAllocationPlan(
+  state: BudgetState,
+  options: {
+    budgetMode?: CardAllocationBudgetMode;
+    totalBudget?: number;
+    extraPool?: number;
+    reserveBuffer?: number;
+    strategy: CardAllocationStrategy;
+    unpaidOnly?: boolean;
+  }
+): CardAllocationPlan {
+  const m = state.activeMonth;
+  const metrics = computeAllCreditCardMetrics(state);
+  const unpaidOnly = options.unpaidOnly ?? false;
+  const reserveBuffer = Math.max(0, round2(Number(options.reserveBuffer) || 0));
+
+  // Build real cashflow & non-card expense reality for the active month
+  const chain = computeMonthlyCashflowChain(state);
+  const cashInfo = chain[m];
+  const activeOrd = parseThaiMonthIndex(m);
+  const calOrd = parseThaiMonthIndex(getCurrentThaiMonthLabel());
+  const cutoffOrd =
+    activeOrd !== null && calOrd !== null
+      ? Math.min(activeOrd, calOrd)
+      : activeOrd ?? calOrd;
+  const includeCarryOver =
+    activeOrd !== null && cutoffOrd !== null ? activeOrd <= cutoffOrd : true;
+  const monthExpenses = getMonthExpenses(state, m, { includeCarryOver });
+
+  const linkedCardExpIds = new Set<number>();
+  metrics.forEach((cm) => {
+    if (cm.linkedExpense) linkedCardExpIds.add(cm.linkedExpense.id);
+  });
+
+  const nonCardExpenses = monthExpenses.filter(
+    (e) => e.isCarryOver || !linkedCardExpIds.has(e.id)
+  );
+  const nonCardExpensesTotal = round2(
+    nonCardExpenses.reduce((s, e) => s + e.amount, 0)
+  );
+  const nonCardPaidTotal = round2(
+    nonCardExpenses.filter((e) => e.isPaid).reduce((s, e) => s + e.amount, 0)
+  );
+  const nonCardUnpaidTotal = round2(
+    Math.max(0, nonCardExpensesTotal - nonCardPaidTotal)
+  );
+  const topNonCardExpenses: CardAllocationNonCardExpenseSummary[] = [
+    ...nonCardExpenses,
+  ]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 6)
+    .map((e) => ({
+      id: e.id,
+      name: e.name,
+      category: e.category,
+      amount: e.amount,
+      isPaid: e.isPaid,
+      isCarryOver: e.isCarryOver,
+    }));
+
+  const seenPaidCardExpIds = new Set<number>();
+  let alreadyPaidCardTotalExcluded = 0;
+  if (unpaidOnly) {
+    metrics.forEach((cm) => {
+      if (cm.isActiveMonthPaid && cm.activeMonthPayment > 0) {
+        if (cm.linkedExpense) {
+          if (seenPaidCardExpIds.has(cm.linkedExpense.id)) return;
+          seenPaidCardExpIds.add(cm.linkedExpense.id);
+        }
+        alreadyPaidCardTotalExcluded += cm.activeMonthPayment;
+      }
+    });
+    alreadyPaidCardTotalExcluded = round2(alreadyPaidCardTotalExcluded);
+  }
+
+  const totalAvailableIncome = cashInfo
+    ? cashInfo.totalWithRollover
+    : getMonthIncome(state, m).total;
+  const rawAffordableAfterOtherExpenses = round2(
+    totalAvailableIncome - nonCardExpensesTotal - alreadyPaidCardTotalExcluded
+  );
+  const affordableCardBudget = round2(
+    Math.max(0, rawAffordableAfterOtherExpenses - reserveBuffer)
+  );
+
+  const baseEntries = metrics.map((cm) => {
+    const estMin = estimateCardDefaultMinimum(cm);
+    const ratePct = estimateCardDefaultInterestRate(cm);
+    const currentPayment = round2(Math.max(0, cm.activeMonthPayment));
+    const hasDebtOrMin =
+      cm.usedAmount > 0 || estMin.amount > 0 || currentPayment > 0;
+    const isEligible = hasDebtOrMin && (!unpaidOnly || !cm.isActiveMonthPaid);
+
+    // Minimum required this month (capped at remaining balance when balance is known)
+    const minRequired =
+      cm.usedAmount > 0
+        ? Math.min(cm.usedAmount, estMin.amount)
+        : estMin.amount;
+
+    const autoDetectedMin =
+      minRequired > 0 &&
+      currentPayment > 0 &&
+      currentPayment <= minRequired * 1.08 &&
+      cm.usedAmount > minRequired * 1.2;
+
+    const isPayingMinimum =
+      typeof cm.card.isMinimumPayMode === 'boolean'
+        ? cm.card.isMinimumPayMode
+        : autoDetectedMin ||
+          (minRequired > 0 && currentPayment === 0 && cm.usedAmount > 0);
+
+    const maxPayableCap =
+      cm.usedAmount > 0
+        ? round2(cm.usedAmount)
+        : Math.max(minRequired, currentPayment, 10000);
+
+    return {
+      cm,
+      minimumAmount: round2(minRequired),
+      isConfiguredMinimum: estMin.isConfigured,
+      interestRatePct: ratePct,
+      isPayingMinimum,
+      currentPayment,
+      isEligible,
+      maxPayableCap,
+    };
+  });
+
+  const eligibleEntries = baseEntries.filter((e) => e.isEligible);
+  const totalMinimumRequired = round2(
+    eligibleEntries.reduce((s, e) => s + e.minimumAmount, 0)
+  );
+  const totalCurrentPayment = round2(
+    eligibleEntries.reduce((s, e) => s + e.currentPayment, 0)
+  );
+  const affordableExtraAboveMin = round2(
+    Math.max(0, affordableCardBudget - totalMinimumRequired)
+  );
+
+  let budgetInput: number;
+  if (
+    typeof options.totalBudget === 'number' &&
+    Number.isFinite(options.totalBudget) &&
+    options.totalBudget >= 0
+  ) {
+    budgetInput = round2(options.totalBudget);
+  } else if (options.budgetMode === 'extra') {
+    const extraAdd = Math.max(0, Number(options.extraPool) || 0);
+    budgetInput = round2(
+      Math.max(totalCurrentPayment, totalMinimumRequired) + extraAdd
+    );
+  } else if (options.budgetMode === 'auto_cashflow') {
+    budgetInput = affordableCardBudget;
+  } else {
+    budgetInput = Math.max(totalCurrentPayment, totalMinimumRequired);
+  }
+
+  const hasShortfall = budgetInput + 0.01 < totalMinimumRequired;
+  const allocatedMap = new Map<string, number>();
+
+  if (eligibleEntries.length > 0) {
+    if (hasShortfall) {
+      // Scale proportionally across required minimums when budget < sum of minimums
+      let remaining = budgetInput;
+      eligibleEntries.forEach((entry, idx) => {
+        if (totalMinimumRequired <= 0) {
+          allocatedMap.set(entry.cm.card.id, 0);
+          return;
+        }
+        const share =
+          idx === eligibleEntries.length - 1
+            ? remaining
+            : round2((entry.minimumAmount / totalMinimumRequired) * budgetInput);
+        const clamped = Math.max(0, Math.min(remaining, share));
+        allocatedMap.set(entry.cm.card.id, clamped);
+        remaining = round2(Math.max(0, remaining - clamped));
+      });
+    } else {
+      // Step 1: Cover every eligible card's minimum first
+      eligibleEntries.forEach((entry) => {
+        allocatedMap.set(entry.cm.card.id, entry.minimumAmount);
+      });
+
+      let extraPool = round2(Math.max(0, budgetInput - totalMinimumRequired));
+
+      if (extraPool > 0) {
+        // Build priority order for extra cash distribution
+        const ranked = [...eligibleEntries].sort((a, b) => {
+          if (options.strategy === 'avalanche') {
+            if (b.interestRatePct !== a.interestRatePct) {
+              return b.interestRatePct - a.interestRatePct;
+            }
+            if (a.isPayingMinimum !== b.isPayingMinimum) {
+              return a.isPayingMinimum ? -1 : 1;
+            }
+            return b.cm.usedAmount - a.cm.usedAmount;
+          }
+          if (options.strategy === 'snowball') {
+            const aBal = a.cm.usedAmount > 0 ? a.cm.usedAmount : a.minimumAmount;
+            const bBal = b.cm.usedAmount > 0 ? b.cm.usedAmount : b.minimumAmount;
+            if (aBal !== bBal) return aBal - bBal;
+            return b.interestRatePct - a.interestRatePct;
+          }
+          if (a.isPayingMinimum !== b.isPayingMinimum) {
+            return a.isPayingMinimum ? -1 : 1;
+          }
+          return b.interestRatePct - a.interestRatePct;
+        });
+
+        // Target cards with room to pay extra (skip 0% pure installment cards first unless only option)
+        const revolvingCandidates = ranked.filter(
+          (e) =>
+            e.interestRatePct > 0 ||
+            e.isPayingMinimum ||
+            e.cm.generalUsedAmount > 0
+        );
+        const targetPool =
+          revolvingCandidates.length > 0 ? revolvingCandidates : ranked;
+
+        if (options.strategy === 'balanced') {
+          const weights = targetPool.map((e) => {
+            const room = Math.max(
+              0,
+              e.maxPayableCap - (allocatedMap.get(e.cm.card.id) || 0)
+            );
+            if (room <= 0) return 0;
+            const minBonus = e.isPayingMinimum ? 1.5 : 0.7;
+            const rateWeight = Math.max(1, e.interestRatePct / 10);
+            return minBonus * rateWeight;
+          });
+          const weightSum = weights.reduce((s, w) => s + w, 0);
+          if (weightSum > 0) {
+            let left = extraPool;
+            targetPool.forEach((e, i) => {
+              const cur = allocatedMap.get(e.cm.card.id) || 0;
+              const room = Math.max(0, e.maxPayableCap - cur);
+              if (room <= 0 || weights[i] <= 0 || left <= 0) return;
+              const rawShare =
+                i === targetPool.length - 1
+                  ? left
+                  : Math.round(((weights[i] / weightSum) * extraPool) / 50) *
+                    50;
+              const give = Math.min(room, left, Math.max(0, rawShare));
+              allocatedMap.set(e.cm.card.id, round2(cur + give));
+              left = round2(left - give);
+            });
+            extraPool = left;
+          }
+        } else {
+          // Avalanche / Snowball: allocate primary 65% to #1 priority card and spread remainder across other minimum-paying cards
+          const minPayingPool = targetPool.filter((e) => e.isPayingMinimum);
+          if (minPayingPool.length > 1 && extraPool >= 400) {
+            const lead = targetPool[0];
+            const leadCur = allocatedMap.get(lead.cm.card.id) || 0;
+            const leadRoom = Math.max(0, lead.maxPayableCap - leadCur);
+            const leadShare = Math.min(
+              leadRoom,
+              Math.round((extraPool * 0.65) / 50) * 50
+            );
+            allocatedMap.set(lead.cm.card.id, round2(leadCur + leadShare));
+            extraPool = round2(extraPool - leadShare);
+
+            const others = targetPool.slice(1).filter((e) => e.isPayingMinimum);
+            if (others.length > 0 && extraPool > 0) {
+              const eachBase =
+                Math.floor(extraPool / others.length / 50) * 50;
+              others.forEach((o) => {
+                const cur = allocatedMap.get(o.cm.card.id) || 0;
+                const room = Math.max(0, o.maxPayableCap - cur);
+                const give = Math.min(room, extraPool, Math.max(0, eachBase));
+                if (give > 0) {
+                  allocatedMap.set(o.cm.card.id, round2(cur + give));
+                  extraPool = round2(extraPool - give);
+                }
+              });
+            }
+          }
+        }
+
+        // Waterfall any remaining extraPool down priority list
+        if (extraPool > 0) {
+          for (const e of ranked) {
+            if (extraPool <= 0) break;
+            const cur = allocatedMap.get(e.cm.card.id) || 0;
+            const room = Math.max(0, e.maxPayableCap - cur);
+            if (room <= 0) continue;
+            const give = Math.min(room, extraPool);
+            allocatedMap.set(e.cm.card.id, round2(cur + give));
+            extraPool = round2(extraPool - give);
+          }
+        }
+      }
+    }
+  }
+
+  // Priority ranking order lookup
+  const priorityOrderedIds = [...eligibleEntries]
+    .sort((a, b) => {
+      if (options.strategy === 'snowball') {
+        const aBal = a.cm.usedAmount > 0 ? a.cm.usedAmount : a.minimumAmount;
+        const bBal = b.cm.usedAmount > 0 ? b.cm.usedAmount : b.minimumAmount;
+        if (aBal !== bBal) return aBal - bBal;
+      } else {
+        if (b.interestRatePct !== a.interestRatePct) {
+          return b.interestRatePct - a.interestRatePct;
+        }
+      }
+      if (a.isPayingMinimum !== b.isPayingMinimum) {
+        return a.isPayingMinimum ? -1 : 1;
+      }
+      return b.cm.usedAmount - a.cm.usedAmount;
+    })
+    .map((e) => e.cm.card.id);
+
+  const items: CardAllocationItem[] = baseEntries.map((entry) => {
+    const {
+      cm,
+      minimumAmount,
+      isConfiguredMinimum,
+      interestRatePct,
+      isPayingMinimum,
+      currentPayment,
+      isEligible,
+      maxPayableCap,
+    } = entry;
+
+    const recommendedTotal = isEligible
+      ? round2(allocatedMap.get(cm.card.id) ?? minimumAmount)
+      : currentPayment;
+    const recommendedExtraAboveMin = isEligible
+      ? round2(Math.max(0, recommendedTotal - minimumAmount))
+      : 0;
+    const deltaFromCurrent = round2(recommendedTotal - currentPayment);
+
+    const simBalance = cm.usedAmount > 0 ? cm.usedAmount : 0;
+    const minBaselineAmt = minimumAmount > 0 ? minimumAmount : currentPayment;
+    const minSim = simulateRevolvingPayoff(
+      simBalance,
+      minBaselineAmt,
+      interestRatePct
+    );
+    const recSim = simulateRevolvingPayoff(
+      simBalance,
+      recommendedTotal > 0 ? recommendedTotal : minBaselineAmt,
+      interestRatePct
+    );
+
+    // Cashflow-aware benchmark extra above minimum: NEVER suggest adding more than actual post-expense capacity!
+    let rawBenchmarkExtra = 0;
+    if (simBalance > 0 && minimumAmount > 0 && affordableExtraAboveMin > 0) {
+      const targetByRatio = Math.max(
+        500,
+        Math.round((minimumAmount * 0.5) / 100) * 100
+      );
+      const minInterestCover = Math.max(
+        300,
+        Math.ceil((minSim.firstMonthInterest * 1.5) / 100) * 100
+      );
+      const roomAboveMin = Math.max(0, maxPayableCap - minimumAmount);
+      rawBenchmarkExtra = Math.min(
+        roomAboveMin,
+        affordableExtraAboveMin,
+        Math.max(targetByRatio, minInterestCover)
+      );
+    }
+    const benchmarkExtraAboveMin = round2(rawBenchmarkExtra);
+    const benchmarkTotal = round2(minimumAmount + benchmarkExtraAboveMin);
+    const benchSim = simulateRevolvingPayoff(
+      simBalance,
+      benchmarkTotal > 0 ? benchmarkTotal : minBaselineAmt,
+      interestRatePct
+    );
+
+    const monthsSaved =
+      simBalance > 0 && recommendedTotal > minBaselineAmt
+        ? Math.max(0, minSim.months - recSim.months)
+        : 0;
+    const interestSaved =
+      simBalance > 0 && recommendedTotal > minBaselineAmt
+        ? round2(Math.max(0, minSim.totalInterest - recSim.totalInterest))
+        : 0;
+
+    const benchmarkMonthsSaved =
+      simBalance > 0 && benchmarkTotal > minBaselineAmt
+        ? Math.max(0, minSim.months - benchSim.months)
+        : 0;
+    const benchmarkInterestSaved =
+      simBalance > 0 && benchmarkTotal > minBaselineAmt
+        ? round2(Math.max(0, minSim.totalInterest - benchSim.totalInterest))
+        : 0;
+
+    const priorityIdx = priorityOrderedIds.indexOf(cm.card.id);
+    const priorityOrder = priorityIdx >= 0 ? priorityIdx + 1 : 99;
+
+    let warningText: string | null = null;
+    if (isEligible && simBalance > 0 && minimumAmount > 0) {
+      if (recommendedTotal + 0.01 < minimumAmount) {
+        warningText = `งบหลังหักรายจ่ายอื่นจัดสรรได้ต่ำกว่าขั้นต่ำ (ขาดอีก ฿${fmtCompact(
+          minimumAmount - recommendedTotal
+        )})`;
+      } else if (minSim.neverEnds) {
+        warningText = `ยอดขั้นต่ำ ฿${fmtCompact(
+          minimumAmount
+        )} น้อยกว่าหรือเท่ากับดอกเบี้ย/ด. (฿${fmtCompact(
+          minSim.firstMonthInterest
+        )}) ทำให้ยอดต้นไม่ลด`;
+      }
+    }
+
+    let reasonText = 'ชำระตามรอบบิลปกติ';
+    if (!isEligible) {
+      reasonText = cm.isActiveMonthPaid
+        ? 'จ่ายครบแล้วในเดือนนี้'
+        : 'ไม่มีหนี้ค้างชำระ';
+    } else if (hasShortfall) {
+      reasonText = `งบหลังกันรายจ่ายอื่นเหลือ ฿${fmtCompact(
+        budgetInput
+      )} ไม่พอจ่ายขั้นต่ำครบทุกใบ จึงแบ่งตามสัดส่วนขั้นต่ำ`;
+    } else if (recommendedExtraAboveMin > 0) {
+      if (priorityOrder === 1 && options.strategy === 'avalanche') {
+        reasonText = `หลังหักรายจ่ายอื่นมีงบเหลือ + ดอกเบี้ยสูง (${interestRatePct}%/ปี) จึงเน้นโปะ +฿${fmtCompact(
+          recommendedExtraAboveMin
+        )}`;
+      } else if (priorityOrder === 1 && options.strategy === 'snowball') {
+        reasonText = `หลังหักรายจ่ายอื่นมีงบเหลือ + หนี้น้อยปิดไว จึงเน้นโปะ +฿${fmtCompact(
+          recommendedExtraAboveMin
+        )}`;
+      } else {
+        reasonText = `กันรายจ่ายอื่นและขั้นต่ำ ฿${fmtCompact(
+          minimumAmount
+        )} แล้ว เติมตัดต้นตามงบอีก +฿${fmtCompact(recommendedExtraAboveMin)}`;
+      }
+    } else if (isPayingMinimum) {
+      if (affordableExtraAboveMin <= 0) {
+        reasonText = `เดือนนี้หลังหักรายจ่ายอื่นไม่พอเติมเพิ่ม แนะนำจ่ายขั้นต่ำ ฿${fmtCompact(
+          minimumAmount
+        )} เพื่อไม่ให้รายจ่ายอื่นติดลบ`;
+      } else if (benchmarkExtraAboveMin > 0) {
+        reasonText = `จ่ายขั้นต่ำ ฿${fmtCompact(
+          minimumAmount
+        )} (หากโยกงบจากบัตรอื่นสามารถเติมได้ +฿${fmtCompact(
+          benchmarkExtraAboveMin
+        )})`;
+      } else {
+        reasonText = `กันยอดขั้นต่ำ ฿${fmtCompact(minimumAmount)} ตามกำลังจ่ายเดือนนี้`;
+      }
+    } else if (minimumAmount > 0) {
+      reasonText = `กันยอดขั้นต่ำ ฿${fmtCompact(minimumAmount)} ไว้ครบแล้ว`;
+    }
+
+    return {
+      cardId: cm.card.id,
+      cardName: cm.card.name,
+      issuerLabel: cm.card.issuerLabel,
+      accentColor: cm.card.accentColor,
+      usedAmount: cm.usedAmount,
+      creditLimit: cm.creditLimit,
+      utilizationPct: cm.utilizationPct,
+      isActiveMonthPaid: cm.isActiveMonthPaid,
+      isEligibleForAllocation: isEligible,
+      minimumAmount,
+      isConfiguredMinimum,
+      interestRatePct,
+      isPayingMinimum,
+      currentPayment,
+      recommendedTotal,
+      recommendedExtraAboveMin,
+      deltaFromCurrent,
+      benchmarkExtraAboveMin,
+      benchmarkTotal,
+      minOnlyMonths: minSim.months,
+      minOnlyInterest: minSim.totalInterest,
+      minOnlyNeverEnds: minSim.neverEnds,
+      recommendedMonths: recSim.months,
+      recommendedInterest: recSim.totalInterest,
+      recommendedNeverEnds: recSim.neverEnds,
+      benchmarkMonths: benchSim.months,
+      benchmarkInterest: benchSim.totalInterest,
+      monthsSaved,
+      interestSaved,
+      benchmarkMonthsSaved,
+      benchmarkInterestSaved,
+      priorityOrder,
+      reasonText,
+      warningText,
+    };
+  });
+
+  const totalAllocated = round2(
+    items
+      .filter((i) => i.isEligibleForAllocation)
+      .reduce((s, i) => s + i.recommendedTotal, 0)
+  );
+  const totalExtraAboveMin = round2(
+    items
+      .filter((i) => i.isEligibleForAllocation)
+      .reduce((s, i) => s + i.recommendedExtraAboveMin, 0)
+  );
+  const totalInterestSaved = round2(
+    items.reduce((s, i) => s + i.interestSaved, 0)
+  );
+  const maxMonthsSaved = items.reduce(
+    (max, i) => Math.max(max, i.monthsSaved),
+    0
+  );
+  const minimumPayingCount = items.filter(
+    (i) => i.isEligibleForAllocation && i.isPayingMinimum
+  ).length;
+
+  const projectedNetAfterPlan = round2(
+    rawAffordableAfterOtherExpenses - totalAllocated
+  );
+  const isPlanOverAffordableBudget = totalAllocated > affordableCardBudget + 0.01;
+  const excessOverAffordableBudget = round2(
+    Math.max(0, totalAllocated - affordableCardBudget)
+  );
+
+  const cashflowContext: CardAllocationCashflowContext = {
+    month: m,
+    totalAvailableIncome,
+    nonCardExpensesTotal,
+    nonCardPaidTotal,
+    nonCardUnpaidTotal,
+    nonCardCount: nonCardExpenses.length,
+    alreadyPaidCardTotalExcluded,
+    reserveBuffer,
+    rawAffordableAfterOtherExpenses,
+    affordableCardBudget,
+    affordableExtraAboveMin,
+    projectedNetAfterPlan,
+    canCoverAllMinimums:
+      rawAffordableAfterOtherExpenses >= totalMinimumRequired - 0.01,
+    isPlanOverAffordableBudget,
+    excessOverAffordableBudget,
+    topNonCardExpenses,
+  };
+
+  return {
+    strategy: options.strategy,
+    budgetInput,
+    totalMinimumRequired,
+    totalCurrentPayment,
+    totalAllocated,
+    budgetGapOrSurplus: round2(budgetInput - totalMinimumRequired),
+    minimumPayingCount,
+    totalExtraAboveMin,
+    totalInterestSaved,
+    maxMonthsSaved,
+    hasShortfall,
+    cashflowContext,
+    items,
+  };
+}
+
 
 
 

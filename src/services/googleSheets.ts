@@ -438,6 +438,9 @@ function parseCreditCardsTabRows(
       accentColor?: string;
       linkedExpenseId?: number | null;
       linkedExpenseName?: string;
+      minimumPayment?: number;
+      interestRate?: number;
+      isMinimumPayMode?: boolean;
     } = {};
     const rawMetaJson = String(match[7] || '').trim();
     if (rawMetaJson.startsWith('{')) {
@@ -450,6 +453,15 @@ function parseCreditCardsTabRows(
     const hasMetaLink =
       metaExtra.linkedExpenseId === null ||
       typeof metaExtra.linkedExpenseId === 'number';
+    const hasMinPay =
+      typeof metaExtra.minimumPayment === 'number' &&
+      Number.isFinite(metaExtra.minimumPayment) &&
+      metaExtra.minimumPayment >= 0;
+    const hasInterest =
+      typeof metaExtra.interestRate === 'number' &&
+      Number.isFinite(metaExtra.interestRate) &&
+      metaExtra.interestRate >= 0;
+    const hasMinMode = typeof metaExtra.isMinimumPayMode === 'boolean';
     return {
       ...card,
       name: card.isCustom && nameCell ? nameCell : card.name,
@@ -472,6 +484,9 @@ function parseCreditCardsTabRows(
       metaExtra.linkedExpenseName.trim()
         ? { linkedExpenseName: metaExtra.linkedExpenseName.trim() }
         : {}),
+      ...(hasMinPay ? { minimumPayment: metaExtra.minimumPayment } : {}),
+      ...(hasInterest ? { interestRate: metaExtra.interestRate } : {}),
+      ...(hasMinMode ? { isMinimumPayMode: metaExtra.isMinimumPayMode } : {}),
     };
   });
 
@@ -503,6 +518,9 @@ function parseCreditCardsTabRows(
       isCustom?: boolean;
       linkedExpenseId?: number | null;
       linkedExpenseName?: string;
+      minimumPayment?: number;
+      interestRate?: number;
+      isMinimumPayMode?: boolean;
     } = {};
     const rawMetaJson = String(match[7] || '').trim();
     if (rawMetaJson.startsWith('{')) {
@@ -515,6 +533,15 @@ function parseCreditCardsTabRows(
     const hasMetaLink =
       metaExtra.linkedExpenseId === null ||
       typeof metaExtra.linkedExpenseId === 'number';
+    const hasMinPay =
+      typeof metaExtra.minimumPayment === 'number' &&
+      Number.isFinite(metaExtra.minimumPayment) &&
+      metaExtra.minimumPayment >= 0;
+    const hasInterest =
+      typeof metaExtra.interestRate === 'number' &&
+      Number.isFinite(metaExtra.interestRate) &&
+      metaExtra.interestRate >= 0;
+    const hasMinMode = typeof metaExtra.isMinimumPayMode === 'boolean';
 
     parsed.push({
       id: idCell || `custom_sheet_${idx + 1}`,
@@ -537,6 +564,9 @@ function parseCreditCardsTabRows(
       metaExtra.linkedExpenseName.trim()
         ? { linkedExpenseName: metaExtra.linkedExpenseName.trim() }
         : {}),
+      ...(hasMinPay ? { minimumPayment: metaExtra.minimumPayment } : {}),
+      ...(hasInterest ? { interestRate: metaExtra.interestRate } : {}),
+      ...(hasMinMode ? { isMinimumPayMode: metaExtra.isMinimumPayMode } : {}),
     });
   });
 
@@ -1479,6 +1509,15 @@ export async function writeBudgetStateToTabs(
               : {}),
             ...(c.linkedExpenseName
               ? { linkedExpenseName: c.linkedExpenseName }
+              : {}),
+            ...(typeof c.minimumPayment === 'number'
+              ? { minimumPayment: c.minimumPayment }
+              : {}),
+            ...(typeof c.interestRate === 'number'
+              ? { interestRate: c.interestRate }
+              : {}),
+            ...(typeof c.isMinimumPayMode === 'boolean'
+              ? { isMinimumPayMode: c.isMinimumPayMode }
               : {}),
           }),
         ];
