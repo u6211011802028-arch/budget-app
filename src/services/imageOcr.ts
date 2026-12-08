@@ -67,6 +67,13 @@ interface TesseractLineLike {
   words?: TesseractWordLike[];
 }
 
+export interface OcrVisualRow {
+  text: string;
+  yCenter: number;
+  height: number;
+  maxWordHeight: number;
+}
+
 // Re-use a single Tesseract worker across scans so Thai+Eng traineddata only loads once per session.
 let workerPromise: Promise<import('tesseract.js').Worker> | null = null;
 let workerQueue: Promise<unknown> = Promise.resolve();
@@ -290,7 +297,11 @@ export async function prepareImageDataUrl(
   }
 }
 
-async function prepareInputForTesseract(file: File): Promise<File | Blob> {
+async function prepareInputForTesseract(
+  file: File,
+  mode: 'bill' | 'slip' = 'bill',
+  pass: 1 | 2 = 1
+): Promise<File | Blob> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
     return file;
   }
@@ -306,16 +317,26 @@ async function prepareInputForTesseract(file: File): Promise<File | Blob> {
     const h = img.naturalHeight || 0;
     if (w <= 0 || h <= 0) return file;
 
-    // Upscale small mobile thumbnails or clamp ultra-huge photos so Tesseract reads Thai glyphs cleanly
+    // Upscale small mobile e-slips/thumbnails or clamp ultra-huge photos so Tesseract reads Thai glyphs cleanly
     const longest = Math.max(w, h);
     let scale = 1;
-    if (longest < 1000) {
-      scale = Math.min(2, 1200 / longest);
-    } else if (longest > 2400) {
-      scale = 2400 / longest;
+    if (mode === 'slip') {
+      if (w < 1300) {
+        scale = Math.min(2.6, 1400 / w);
+      }
+      if (longest * scale > 2600) {
+        scale = 2600 / longest;
+      }
+    } else {
+      if (longest < 1000) {
+        scale = Math.min(2, 1200 / longest);
+      } else if (longest > 2400) {
+        scale = 2400 / longest;
+      }
     }
 
     const needsCanvas =
+      mode === 'slip' ||
       scale !== 1 ||
       (file.type !== 'image/png' && file.type !== 'image/jpeg');
 
@@ -331,6 +352,82 @@ async function prepareInputForTesseract(file: File): Promise<File | Blob> {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    // For payment slips, normalize dark-mode backgrounds & suppress bank watermarks so labels & amounts read crisply
+    if (mode === 'slip') {
+      try {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imgData.data;
+        const totalPixels = canvas.width * canvas.height;
+        const step = Math.max(1, Math.floor(totalPixels / 12000));
+        const hist = new Uint32Array(256);
+        let lumSum = 0;
+        let sampleCount = 0;
+
+        for (let p = 0; p < totalPixels; p += step) {
+          const idx = p * 4;
+          const lum = Math.round(
+            0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+          );
+          hist[lum]++;
+          lumSum += lum;
+          sampleCount++;
+        }
+
+        const meanLum = sampleCount > 0 ? lumSum / sampleCount : 240;
+        const isDarkTheme = meanLum < 120;
+
+        // Compute 5th and 85th percentile anchors (after inversion if dark-mode)
+        const findPercentile = (pct: number): number => {
+          const target = Math.floor(sampleCount * pct);
+          let acc = 0;
+          if (!isDarkTheme) {
+            for (let v = 0; v < 256; v++) {
+              acc += hist[v];
+              if (acc >= target) return v;
+            }
+          } else {
+            for (let v = 255; v >= 0; v--) {
+              acc += hist[v];
+              if (acc >= target) return 255 - v;
+            }
+          }
+          return 128;
+        };
+
+        const fgBlack = Math.min(95, Math.max(0, findPercentile(0.05)));
+        const bgWhite = Math.max(
+          fgBlack + 45,
+          Math.min(250, findPercentile(0.82))
+        );
+        const whiteCutoff = pass === 2 ? bgWhite * 0.78 : bgWhite - 10;
+        const span = Math.max(24, whiteCutoff - fgBlack);
+
+        for (let i = 0; i < data.length; i += 4) {
+          let lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          if (isDarkTheme) lum = 255 - lum;
+
+          let out: number;
+          if (lum >= whiteCutoff) {
+            out = 255;
+          } else if (pass === 2) {
+            // Sharper pass for faint gray text or textured backgrounds
+            const norm = Math.max(0, Math.min(1, (lum - fgBlack) / span));
+            out = norm > 0.68 ? 255 : Math.round(norm * 195);
+          } else {
+            const norm = Math.max(0, Math.min(1, (lum - fgBlack) / span));
+            out = Math.round(Math.pow(norm, 1.15) * 235);
+          }
+          data[i] = out;
+          data[i + 1] = out;
+          data[i + 2] = out;
+          data[i + 3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } catch {
+        // Ignore SecurityError / memory limits and continue with drawn canvas
+      }
+    }
 
     const pngBlob = await new Promise<Blob | null>((resolve) => {
       try {
@@ -412,6 +509,7 @@ function reconstructLineTextWithBahtFix(line: TesseractLineLike): string {
 function extractLinesFromTesseractData(data: unknown): {
   lines: string[];
   rawText: string;
+  visualRows: OcrVisualRow[];
 } {
   const d = (data || {}) as {
     text?: string;
@@ -423,6 +521,16 @@ function extractLinesFromTesseractData(data: unknown): {
   };
 
   const lines: string[] = [];
+  const positionedLines: Array<{
+    text: string;
+    x0: number;
+    y0: number;
+    y1: number;
+    yCenter: number;
+    height: number;
+    maxWordHeight: number;
+  }> = [];
+
   if (Array.isArray(d.blocks)) {
     for (const block of d.blocks) {
       for (const para of block.paragraphs || []) {
@@ -430,6 +538,27 @@ function extractLinesFromTesseractData(data: unknown): {
           const reconstructed = reconstructLineTextWithBahtFix(line).trim();
           if (reconstructed) {
             lines.push(reconstructed);
+            const bbox = line.bbox;
+            if (bbox && Number.isFinite(bbox.y0) && Number.isFinite(bbox.y1)) {
+              const height = Math.max(1, bbox.y1 - bbox.y0);
+              const words = Array.isArray(line.words) ? line.words : [];
+              let maxWordHeight = height;
+              for (const w of words) {
+                if (w.bbox && Number.isFinite(w.bbox.y0) && Number.isFinite(w.bbox.y1)) {
+                  const wh = w.bbox.y1 - w.bbox.y0;
+                  if (wh > maxWordHeight) maxWordHeight = wh;
+                }
+              }
+              positionedLines.push({
+                text: reconstructed,
+                x0: Number.isFinite(bbox.x0) ? bbox.x0 : 0,
+                y0: bbox.y0,
+                y1: bbox.y1,
+                yCenter: (bbox.y0 + bbox.y1) / 2,
+                height,
+                maxWordHeight,
+              });
+            }
           }
         }
       }
@@ -444,26 +573,75 @@ function extractLinesFromTesseractData(data: unknown): {
       .forEach((l) => lines.push(l));
   }
 
+  // Merge 2-column left-label + right-value lines sharing the same horizontal visual band
+  const visualRows: OcrVisualRow[] = [];
+  if (positionedLines.length > 0) {
+    const sorted = [...positionedLines].sort((a, b) => a.yCenter - b.yCenter);
+    const groups: Array<typeof positionedLines> = [];
+    for (const item of sorted) {
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup) {
+        const anchor = lastGroup[0];
+        const tol = Math.max(12, Math.min(anchor.height, item.height) * 0.7);
+        const overlapsVertically =
+          Math.min(anchor.y1, item.y1) - Math.max(anchor.y0, item.y0) >
+          Math.min(anchor.height, item.height) * 0.25;
+        if (Math.abs(item.yCenter - anchor.yCenter) <= tol || overlapsVertically) {
+          lastGroup.push(item);
+          continue;
+        }
+      }
+      groups.push([item]);
+    }
+
+    for (const grp of groups) {
+      grp.sort((a, b) => a.x0 - b.x0);
+      visualRows.push({
+        text: grp.map((g) => g.text).join(' ').replace(/\s{2,}/g, ' ').trim(),
+        yCenter: grp.reduce((s, g) => s + g.yCenter, 0) / grp.length,
+        height: Math.max(...grp.map((g) => g.height)),
+        maxWordHeight: Math.max(...grp.map((g) => g.maxWordHeight)),
+      });
+    }
+  } else {
+    lines.forEach((t, idx) =>
+      visualRows.push({
+        text: t,
+        yCenter: idx * 24,
+        height: 20,
+        maxWordHeight: 20,
+      })
+    );
+  }
+
   const rawText = lines.length > 0 ? lines.join('\n') : String(d.text || '');
-  return { lines, rawText };
+  return { lines, rawText, visualRows };
 }
 
 async function runBrowserTesseractOcr(
   file: File,
-  onProgress?: (info: OcrProgressInfo) => void
-): Promise<{ lines: string[]; rawText: string }> {
+  onProgress?: (info: OcrProgressInfo) => void,
+  mode: 'bill' | 'slip' = 'bill',
+  pass: 1 | 2 = 1
+): Promise<{ lines: string[]; rawText: string; visualRows: OcrVisualRow[] }> {
   const task = workerQueue.then(async () => {
     onProgress?.({
       stage: 'preparing',
-      progress: 8,
-      message: 'กำลังเตรียมระบบอ่านภาษาไทยในเบราว์เซอร์...',
+      progress: pass === 2 ? 45 : 8,
+      message:
+        pass === 2
+          ? 'กำลังสแกนซ้ำด้วยโหมดความคมชัดสูง...'
+          : 'กำลังเตรียมระบบอ่านภาษาไทยในเบราว์เซอร์...',
     });
 
-    const input = await prepareInputForTesseract(file);
+    const input = await prepareInputForTesseract(file, mode, pass);
 
     activeProgressListener = (pct, status) => {
       if (status.includes('recognizing text')) {
-        const mapped = Math.min(94, 25 + Math.round(pct * 0.68));
+        const mapped = Math.min(
+          94,
+          (pass === 2 ? 50 : 25) + Math.round(pct * (pass === 2 ? 0.44 : 0.68))
+        );
         onProgress?.({
           stage: 'recognizing',
           progress: mapped,
@@ -478,14 +656,30 @@ async function runBrowserTesseractOcr(
       }
     };
 
+    let changedPsm = false;
     try {
       const worker = await getSharedTesseractWorker();
+      if (mode === 'slip' && pass === 2) {
+        try {
+          await worker.setParameters({ tessedit_pageseg_mode: '4' as unknown as import('tesseract.js').PSM });
+          changedPsm = true;
+        } catch {
+          // ignore if parameter unsupported
+        }
+      }
       onProgress?.({
         stage: 'recognizing',
-        progress: 26,
+        progress: pass === 2 ? 52 : 26,
         message: 'กำลังสแกนข้อความและตัวเลขในรูปภาพ...',
       });
       const res = await worker.recognize(input, {}, { blocks: true, text: true });
+      if (changedPsm) {
+        try {
+          await worker.setParameters({ tessedit_pageseg_mode: '3' as unknown as import('tesseract.js').PSM });
+        } catch {
+          // ignore
+        }
+      }
       onProgress?.({
         stage: 'parsing',
         progress: 96,
@@ -592,11 +786,26 @@ function buildCanonicalMonthFromParts(
   return `${shortMonth} ${String(yr2).padStart(2, '0')}`;
 }
 
-function parseAmountsFromLine(line: string): number[] {
-  const norm = normalizeThaiOcrText(line);
-  // Match currency / decimal amounts or comma-grouped numbers
+function cleanNumericOcrText(line: string): string {
+  return normalizeThaiOcrText(line)
+    // Fix OCR spacing inside numbers: "1, 500.00" -> "1,500.00", "500 . 00" -> "500.00"
+    .replace(/(\d)\s*,\s*(\d{3})\b/g, '$1,$2')
+    .replace(/(\d)\s*\.\s*(\d{2})\b/g, '$1.$2')
+    // Fix OCR decimal comma before currency or end: "350,00 บาท" -> "350.00 บาท"
+    .replace(/\b(\d{1,6}),(\d{2})(?=\s*(?:บาท|บาก|บาต|บำท|บ่าท|THB|TH8|฿|$))/gi, '$1.$2')
+    // Fix common OCR typos for Thai Baht & amount keyword
+    .replace(/(?:บาก|บาต|บำท|บ่าท)(?=\s|$)/g, 'บาท')
+    .replace(/\bTH8\b/gi, 'THB')
+    .replace(/จ\s*[\u0e4d\u0e31\u0e34-\u0e3a]*\s*า\s*นวน/g, 'จำนวน');
+}
+
+function parseAmountsFromLine(line: string, allowStandaloneInt = false): number[] {
+  const norm = cleanNumericOcrText(line);
+  // Match currency / decimal amounts or comma-grouped numbers (avoid truncating 4+ digit decimals!)
   const matches = norm.match(
-    /(?:฿|THB|B)?\s*\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:฿|THB|B)?\s*\d+\.\d{2}/gi
+    allowStandaloneInt
+      ? /(?:฿|THB|B)?\s*\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:฿|THB|B)?\s*\d+\.\d{1,2}|(?:฿|THB)\s*\d+|\d+\s*(?:บาท|THB|฿)/gi
+      : /(?:฿|THB|B)?\s*\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|(?:฿|THB|B)?\s*\d+\.\d{2}/gi
   );
   if (!matches) return [];
 
@@ -796,7 +1005,7 @@ export function parseBillScheduleFromOcrText(
       });
     } else {
       // Pick the largest plausible money amount from the screenshot if any exists
-      const allAmounts = lines.flatMap(parseAmountsFromLine).filter((n) => n > 0);
+      const allAmounts = lines.flatMap((line) => parseAmountsFromLine(line)).filter((n) => n > 0);
       if (allAmounts.length > 0) {
         const top = Math.max(...allAmounts);
         entries.push({
@@ -917,17 +1126,34 @@ function detectSlipDateAndMonth(
 }
 
 function isSlipNoiseLine(line: string): boolean {
-  const t = line.trim();
+  const t = cleanNumericOcrText(line).trim();
   if (!t || t.length < 2) return true;
-  if (/^[xX*\d\s\-.:/]+$/.test(t)) return true;
-  if (/^(?:xxx|x{2,})/i.test(t)) return true;
-  if (/^(?:ธ\.|ธนาคาร|bank|bangkok bank|kasikorn|scb|krungthai|krungsri|ttb|gsb|พร้อมเพย์|promptpay|biller\s*id|ref|รหัสอ้างอิง|เลขที่รายการ|รหัสตรวจสอบ)/i.test(t)) {
+  if (/^[^\p{L}\p{N}]+$/u.test(t)) return true;
+  if (/^[xX*\d\s\-.:/()]+$/.test(t)) return true;
+  if (/^(?:xxx|x{2,}|0[689]\d?[-x*]{2,})/i.test(t)) return true;
+  // Masked phone/account anywhere as primary content
+  if (/(?:x{3,}|[*]{3,}|[x*]{2,}-\d)/i.test(t) && t.length <= 28) return true;
+  // Date & time lines (including dot-formatted time like "14.25 น.")
+  if (/\d{1,2}[:.]\d{2}\s*(?:น\.?|am|pm)?/i.test(t) && t.length <= 36) return true;
+  if (/^\d{1,2}\s*(?:ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(t)) {
     return true;
   }
-  if (/^(?:โอนเงินสำเร็จ|ชำระเงินสำเร็จ|ทำรายการสำเร็จ|โอนสำเร็จ|สแกนจ่ายสำเร็จ|สำเร็จ|transfer\s*successful|successful)/i.test(t)) {
+  // Bank names, app headers, QR verification labels, reference IDs
+  if (
+    /^(?:ธ\.|ธนาคาร|บมจ\.?ธนาคาร|bank|bangkok\s*bank|kasikorn|kbank|k\s*plus|k\+|make\s*by|scb|scb\s*easy|krungthai|next|krungsri|kma|bualuang|ttb|gsb|mymo|truemoney|shopeepay|กสิกรไทย|ไทยพาณิชย์|กรุงไทย|กรุงเทพ|กรุงศรี|ออมสิน|ทีทีบี|ทีเอ็มบีธนชาต|พร้อมเพย์|รหัสพร้อมเพย์|promptpay|e-?slip|สแกน|ตรวจสอบสลิป|biller\s*id|merchant\s*id|terminal|ref|reference|รหัสอ้างอิง|เลขที่อ้างอิง|เลขที่รายการ|รหัสรายการ)/i.test(
+      t
+    )
+  ) {
     return true;
   }
-  if (/^(?:จาก|from|ไปยัง|to|ผู้รับเงิน|จำนวนเงิน|จำนวน|ค่าธรรมเนียม|fee|บันทึกช่วยจำ|หมายเหตุ|note|memo)\s*:?\s*$/i.test(t)) {
+  // Pure alphanumeric ref token (e.g. 015342142500BOR12345 or 202612071425AB123)
+  if (/^[A-Za-z0-9\-_]{8,}$/.test(t) && /\d{4,}/.test(t)) {
+    return true;
+  }
+  if (/^(?:โอนเงินสำเร็จ|ชำระเงินสำเร็จ|ทำรายการสำเร็จ|โอนสำเร็จ|สแกนจ่ายสำเร็จ|จ่ายบิลสำเร็จ|เติมเงินสำเร็จ|สำเร็จ|transfer\s*successful|payment\s*successful|successful)/i.test(t)) {
+    return true;
+  }
+  if (/^(?:จาก|จากบัญชี|ผู้โอน|ผู้ชำระ|ต้นทาง|ไปยัง|ไปยังบัญชี|ไปที่|ผู้รับเงิน|ผู้รับโอน|บัญชีผู้รับ|ปลายทาง|จำนวนเงิน|จำนวน|ยอดโอน|ยอดชำระ|ยอดสุทธิ|ค่าธรรมเนียม|fee|from|sender|to|amount|total|บันทึกช่วยจำ|หมายเหตุ|note|memo)\s*:?\s*$/i.test(t)) {
     return true;
   }
   return false;
@@ -1022,46 +1248,82 @@ function inferSlipCategoryAndName(
   };
 }
 
+function cleanExtractedSlipName(raw: string): string {
+  return cleanNumericOcrText(raw)
+    .replace(/\s+(?:(?:฿|THB)\s*[\d,]+(?:\.\d{1,2})?|[\d,]+\.\d{2}(?:\s*(?:บาท|THB|฿))?|\d+(?:,\d{3})+\s*(?:บาท|THB|฿)?).*$/i, '')
+    .replace(/\s+(?:x{2,}[-\dx*]+|\d{3}-x-\d+).*$/i, '')
+    .replace(/^[:\-–•|]+\s*/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 60);
+}
+
 export function parsePaymentSlipFromOcrText(
   rawLines: string[],
   rawText: string,
   activeMonth: string,
-  expenses: ExpenseItem[] = []
+  expenses: ExpenseItem[] = [],
+  visualRows: OcrVisualRow[] = []
 ): PaymentSlipExtractionResult {
-  const lines = rawLines.map((l) => normalizeThaiOcrText(l)).filter(Boolean);
-  const fullNormalized = normalizeThaiOcrText(rawText);
+  // Prefer visual-row-merged lines when available (fixes 2-column SCB/KTB/BBL slips), keeping rawLines as fallback
+  const mergedRows: OcrVisualRow[] =
+    visualRows.length > 0
+      ? visualRows
+          .map((r) => ({ ...r, text: cleanNumericOcrText(r.text).trim() }))
+          .filter((r) => Boolean(r.text))
+      : rawLines
+          .map((l, idx) => ({
+            text: cleanNumericOcrText(l).trim(),
+            yCenter: idx * 24,
+            height: 20,
+            maxWordHeight: 20,
+          }))
+          .filter((r) => Boolean(r.text));
+
+  const lines = mergedRows.map((r) => r.text);
+  const fullNormalized = cleanNumericOcrText(rawText);
   const bankOrWallet = detectBankOrWalletFromSlip(fullNormalized);
   const { dateText, detectedMonth } = detectSlipDateAndMonth(lines, activeMonth);
 
-  // 1) Extract slip transfer amount (ignore fee 0.00 / reference IDs / masked account numbers)
+  // 1) Extract slip transfer amount (ignore fee 0.00 / reference IDs / masked account numbers / timestamps)
+  const amountLabelRe = /(?:จำนวนเงิน|จำนวน|ยอดโอน|ยอดชำระ|ยอดสุทธิ|ยอดเงิน|รวมทั้งสิ้น|amount|total|net\s*amount)/i;
   let amount = 0;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/ค่าธรรมเนียม|fee|รหัสอ้างอิง|เลขที่รายการ|ref/i.test(line)) {
-      continue;
-    }
-    if (/จำนวนเงิน|จำนวน|ยอดโอน|ยอดชำระ|ยอดสุทธิ|amount|total/i.test(line)) {
-      const onSameLine = parseAmountsFromLine(line);
+    if (amountLabelRe.test(line)) {
+      // Slice from the amount label up to any trailing fee label on the same visual row
+      const labelPos = line.search(amountLabelRe);
+      let segment = labelPos >= 0 ? line.slice(labelPos) : line;
+      const feePos = segment.search(/(?:ค่าธรรมเนียม|fee|รหัสอ้างอิง|เลขที่รายการ|ref)/i);
+      if (feePos > 0) {
+        segment = segment.slice(0, feePos);
+      }
+      const onSameLine = parseAmountsFromLine(segment, true);
       if (onSameLine.length > 0) {
         amount = onSameLine[0];
         break;
       }
-      if (i + 1 < lines.length && !/ค่าธรรมเนียม|fee/i.test(lines[i + 1])) {
-        const onNextLine = parseAmountsFromLine(lines[i + 1]);
-        if (onNextLine.length > 0) {
-          amount = onNextLine[0];
+      // Look up to 3 lines ahead in case OCR placed a symbol/spacer between label and value
+      for (let j = i + 1; j <= Math.min(lines.length - 1, i + 3); j++) {
+        const nextLine = lines[j];
+        if (/(?:ค่าธรรมเนียม|fee|บันทึกช่วยจำ|หมายเหตุ)/i.test(nextLine)) break;
+        const onNext = parseAmountsFromLine(nextLine, true);
+        if (onNext.length > 0) {
+          amount = onNext[0];
           break;
         }
       }
+      if (amount > 0) break;
     }
   }
 
   if (amount === 0) {
-    // Fallback: line with "บาท" or "THB" or "฿" not on a fee line
+    // Pass B: line with explicit Thai Baht currency not on a fee/balance line
     for (const line of lines) {
-      if (/ค่าธรรมเนียม|fee/i.test(line)) continue;
+      if (/ค่าธรรมเนียม|fee|ยอดคงเหลือ|balance/i.test(line)) continue;
       if (/บาท|thb|฿/i.test(line)) {
-        const amts = parseAmountsFromLine(line);
+        const amts = parseAmountsFromLine(line, true);
         if (amts.length > 0) {
           amount = amts[0];
           break;
@@ -1071,62 +1333,76 @@ export function parsePaymentSlipFromOcrText(
   }
 
   if (amount === 0) {
-    // Final numeric fallback: largest clean 2-decimal number under 1,000,000 not on fee/ref/date line
-    const fallbackCandidates: number[] = [];
-    for (const line of lines) {
-      if (/ค่าธรรมเนียม|fee|รหัส|ref|เลขที่/i.test(line)) continue;
-      const matches = line.match(/\d{1,3}(?:,\d{3})*\.\d{2}/g) || [];
+    // Pass C: Rank numeric 2-decimal candidates across visual rows by font height & slip context
+    const rankedCandidates: Array<{ value: number; score: number }> = [];
+    for (const row of mergedRows) {
+      const line = row.text;
+      if (/ค่าธรรมเนียม|fee|รหัส|ref|เลขที่|ยอดคงเหลือ|balance/i.test(line)) continue;
+      // Strip clock times like "14.25 น." before matching amounts
+      const lineWithoutTime = line.replace(/\b\d{1,2}\.\d{2}\s*น\.?/gi, ' ');
+      const matches = lineWithoutTime.match(/(?:\d{1,3}(?:,\d{3})+|\d{1,6})\.\d{2}/g) || [];
       for (const m of matches) {
         const v = Number(m.replace(/,/g, ''));
         if (Number.isFinite(v) && v > 0 && v < 1_000_000) {
-          fallbackCandidates.push(Math.round(v * 100) / 100);
+          const rounded = Math.round(v * 100) / 100;
+          const heightBonus = row.maxWordHeight * 10;
+          const currencyBonus = /บาท|thb|฿/i.test(line) ? 200 : 0;
+          rankedCandidates.push({
+            value: rounded,
+            score: heightBonus + currencyBonus + (rounded >= 10 ? 20 : 0),
+          });
         }
       }
     }
-    if (fallbackCandidates.length > 0) {
-      amount = fallbackCandidates[0];
+    if (rankedCandidates.length > 0) {
+      rankedCandidates.sort((a, b) => b.score - a.score);
+      amount = rankedCandidates[0].value;
     }
   }
 
   // 2) Extract Memo (บันทึกช่วยจำ / หมายเหตุ)
   let memo = '';
+  const memoLabelRe = /(?:บันทึกช่วยจำ|บันทึกช่วยจํา|หมายเหตุ|note|memo)\s*:?\s*(.*)$/i;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const memoMatch = /^(?:บันทึกช่วยจำ|หมายเหตุ|note|memo)\s*:?\s*(.*)$/i.exec(line);
+    const memoMatch = memoLabelRe.exec(line);
     if (memoMatch) {
-      const inlineMemo = memoMatch[1].trim();
+      const inlineMemo = cleanExtractedSlipName(memoMatch[1]);
       if (inlineMemo && !isSlipNoiseLine(inlineMemo)) {
         memo = inlineMemo;
-      } else if (i + 1 < lines.length && !isSlipNoiseLine(lines[i + 1])) {
-        memo = lines[i + 1].trim();
+      } else if (i + 1 < lines.length) {
+        const nextClean = cleanExtractedSlipName(lines[i + 1]);
+        if (nextClean && !isSlipNoiseLine(nextClean)) {
+          memo = nextClean;
+        }
       }
       break;
     }
   }
 
-  // 3) Extract Recipient / Merchant name (after "ไปยัง" / "To" / "ผู้รับเงิน" / "ชำระให้" / "ร้านค้า")
+  // 3) Extract Recipient / Merchant name
   let recipientName = '';
   let toIndex = -1;
+  const recipientLabelRe =
+    /(?:ไปยังบัญชี|ไปยัง|ไปที่|ผู้รับเงิน|ผู้รับโอน|ชื่อผู้รับ|บัญชีผู้รับ|ชื่อบัญชีปลายทาง|ปลายทาง|เข้าบัญชี|โอนให้|ชำระให้|จ่ายให้|จ่ายบิล|ร้านค้า|ชื่อร้านค้า|biller|merchant|recipient|beneficiary|\bto\b)\s*:?\s*(.*)$/i;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const toMatch = /(?:ไปยัง|ผู้รับเงิน|ผู้รับโอน|ร้านค้า|ชำระให้|จ่ายให้|biller|\bto\b)\s*:?\s*(.*)$/i.exec(
-      line
-    );
+    // Avoid mistaking "ไปยัง" inside "สแกนเพื่อ..." or "จาก ... ไปยัง ..."
+    const toMatch = recipientLabelRe.exec(line);
     if (toMatch) {
       toIndex = i;
-      const inlineTarget = toMatch[1]
-        .replace(/^(?:นาย|นาง|นางสาว|บริษัท)?\s*/i, (m) => m)
-        .trim();
+      const inlineTarget = cleanExtractedSlipName(toMatch[1]);
       if (inlineTarget && !isSlipNoiseLine(inlineTarget)) {
         recipientName = inlineTarget;
         break;
       }
       for (let j = i + 1; j <= Math.min(lines.length - 1, i + 3); j++) {
-        const nextLine = lines[j].trim();
-        if (/จำนวนเงิน|จำนวน|ค่าธรรมเนียม|รหัสอ้างอิง|บันทึกช่วยจำ/i.test(nextLine)) {
+        const nextLine = cleanExtractedSlipName(lines[j]);
+        if (/จำนวนเงิน|จำนวน|ยอดโอน|ยอดชำระ|ค่าธรรมเนียม|รหัสอ้างอิง|เลขที่รายการ|บันทึกช่วยจำ/i.test(nextLine)) {
           break;
         }
-        if (!isSlipNoiseLine(nextLine)) {
+        if (nextLine && !isSlipNoiseLine(nextLine)) {
           recipientName = nextLine;
           break;
         }
@@ -1135,30 +1411,68 @@ export function parsePaymentSlipFromOcrText(
     }
   }
 
-  // Secondary recipient scan if slip omitted explicit "ไปยัง"/"To" keyword (skip first few header lines / sender)
+  // Secondary recipient scan for K PLUS / PromptPay slips without an explicit "ไปยัง" keyword:
+  // Skip header + sender block (first account/bank marker) and look before amount/ref section
   if (!recipientName && toIndex < 0) {
-    const nonNoise = lines.filter(
-      (l) =>
-        !isSlipNoiseLine(l) &&
-        !/\d{1,2}:\d{2}/.test(l) &&
-        !/\d{1,3}(?:,\d{3})*\.\d{2}/.test(l) &&
-        !/จำนวน|ค่าธรรมเนียม|บันทึกช่วยจำ/.test(l)
+    const amountSectionIdx = lines.findIndex((l) =>
+      /(?:จำนวนเงิน|จำนวน|ยอดโอน|ยอดชำระ|ค่าธรรมเนียม|เลขที่รายการ|รหัสอ้างอิง)/i.test(l)
     );
-    if (nonNoise.length >= 2) {
-      // Often index 0 is sender name, index 1 is recipient/merchant
-      recipientName = nonNoise[1];
-    } else if (nonNoise.length === 1) {
-      recipientName = nonNoise[0];
+    const bodyLimit = amountSectionIdx > 0 ? amountSectionIdx : lines.length;
+    const bodyLines = lines.slice(0, bodyLimit);
+
+    // Find end of sender block: first masked account line or sender's bank line
+    let senderEndIdx = -1;
+    let passedSenderName = false;
+    for (let i = 0; i < bodyLines.length; i++) {
+      const l = bodyLines[i];
+      if (/^(?:จาก|จากบัญชี|ผู้โอน|ผู้ชำระ|from|sender)\b/i.test(l)) {
+        passedSenderName = true;
+      }
+      const isAccountOrBank =
+        /(?:x{3,}|[*]{3,})/i.test(l) ||
+        /^(?:ธ\.|ธนาคาร|กสิกรไทย|ไทยพาณิชย์|กรุงไทย|กรุงเทพ|กรุงศรี|ออมสิน|ทีทีบี)/i.test(l);
+      if (isAccountOrBank) {
+        senderEndIdx = i;
+        if (passedSenderName || i >= 2) break;
+      }
+    }
+
+    if (senderEndIdx >= 0) {
+      for (let i = senderEndIdx + 1; i < bodyLines.length; i++) {
+        const candidate = cleanExtractedSlipName(bodyLines[i]);
+        if (candidate && !isSlipNoiseLine(candidate) && !parseAmountsFromLine(candidate).length) {
+          recipientName = candidate;
+          break;
+        }
+      }
+    }
+
+    if (!recipientName) {
+      const nonNoise = bodyLines
+        .map((l) => cleanExtractedSlipName(l))
+        .filter(
+          (l) =>
+            Boolean(l) &&
+            !isSlipNoiseLine(l) &&
+            !/\d{1,2}[:.]\d{2}/.test(l) &&
+            !parseAmountsFromLine(l).length &&
+            !/จำนวน|ค่าธรรมเนียม|บันทึกช่วยจำ/.test(l)
+        );
+      if (nonNoise.length >= 2) {
+        // Index 0 is usually sender name, index 1 is recipient/merchant
+        recipientName = nonNoise[1];
+      } else if (nonNoise.length === 1) {
+        recipientName = nonNoise[0];
+      }
     }
   }
 
-  // Clean trailing QR/amount junk if stuck on same line
-  recipientName = recipientName
-    .replace(/\s+(?:฿|THB)?\s*\d{1,3}(?:,\d{3})*\.\d{2}.*$/i, '')
-    .trim()
-    .slice(0, 60);
+  recipientName = cleanExtractedSlipName(recipientName);
 
-  const primaryKeywordSource = memo || recipientName;
+  const primaryKeywordSource =
+    memo ||
+    recipientName ||
+    (bankOrWallet ? `โอนผ่าน ${bankOrWallet}` : '');
   const inferred = inferSlipCategoryAndName(primaryKeywordSource, expenses);
 
   const noteParts: string[] = [];
@@ -1180,7 +1494,12 @@ export function parsePaymentSlipFromOcrText(
     suggestedCategory: inferred.suggestedCategory,
     suggestedSubCategory: inferred.suggestedSubCategory,
     isPaidDefault: true,
-    confidence: amount > 0 && (recipientName || memo) ? 'high' : amount > 0 ? 'medium' : 'low',
+    confidence:
+      amount > 0 && (recipientName || memo)
+        ? 'high'
+        : amount > 0 || recipientName || memo
+        ? 'medium'
+        : 'low',
     engineUsed: 'ocr',
     rawText,
   };
@@ -1189,7 +1508,7 @@ export function parsePaymentSlipFromOcrText(
 async function tryPostJsonWithTimeout<T>(
   url: string,
   payload: unknown,
-  timeoutMs = 15000
+  timeoutMs = 12000
 ): Promise<{ ok: true; data: T } | { ok: false }> {
   if (isStaticOnlyHostname()) {
     return { ok: false };
@@ -1344,18 +1663,66 @@ export async function extractPaymentSlipSmart(
     }
   }
 
-  // Browser-side OCR fallback / GitHub Pages primary
-  const { lines, rawText } = await runBrowserTesseractOcr(file, onProgress);
-  const parsed = parsePaymentSlipFromOcrText(
-    lines,
-    rawText,
+  // Browser-side OCR fallback / GitHub Pages primary (Pass 1 normalized canvas, Pass 2 sharp/PSM-4 if incomplete)
+  const pass1 = await runBrowserTesseractOcr(file, onProgress, 'slip', 1);
+  let best = parsePaymentSlipFromOcrText(
+    pass1.lines,
+    pass1.rawText,
     context.activeMonth,
-    context.expenses
+    context.expenses,
+    pass1.visualRows
   );
+
+  if (best.amount === 0 || (!best.recipientName && !best.memo)) {
+    try {
+      const pass2 = await runBrowserTesseractOcr(file, onProgress, 'slip', 2);
+      const parsed2 = parsePaymentSlipFromOcrText(
+        pass2.lines,
+        pass2.rawText,
+        context.activeMonth,
+        context.expenses,
+        pass2.visualRows
+      );
+
+      const score1 =
+        (best.amount > 0 ? 10 : 0) +
+        (best.memo ? 5 : 0) +
+        (best.recipientName ? 4 : 0) +
+        (best.bankOrWallet ? 1 : 0);
+      const score2 =
+        (parsed2.amount > 0 ? 10 : 0) +
+        (parsed2.memo ? 5 : 0) +
+        (parsed2.recipientName ? 4 : 0) +
+        (parsed2.bankOrWallet ? 1 : 0);
+
+      if (score2 > score1) {
+        best = parsed2;
+      } else if (best.amount === 0 && parsed2.amount > 0) {
+        best = {
+          ...best,
+          amount: parsed2.amount,
+          confidence: best.recipientName || best.memo ? 'high' : 'medium',
+        };
+      } else if (!best.recipientName && !best.memo && (parsed2.recipientName || parsed2.memo)) {
+        best = {
+          ...best,
+          suggestedName: parsed2.suggestedName,
+          recipientName: parsed2.recipientName,
+          memo: parsed2.memo,
+          suggestedCategory: parsed2.suggestedCategory,
+          suggestedSubCategory: parsed2.suggestedSubCategory,
+          confidence: best.amount > 0 ? 'high' : 'medium',
+        };
+      }
+    } catch {
+      // Keep pass 1 result if pass 2 encounters any issue
+    }
+  }
+
   onProgress?.({
     stage: 'parsing',
     progress: 100,
     message: 'อ่านสลิปด้วย OCR ในเบราว์เซอร์เสร็จสิ้น',
   });
-  return parsed;
+  return best;
 }

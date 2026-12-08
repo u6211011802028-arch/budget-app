@@ -195,6 +195,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     }
 
     setSlipError('');
+    setSlipResult(null);
     setSlipProgress({
       stage: 'preparing',
       progress: 10,
@@ -221,12 +222,28 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       );
 
       setSlipResult(result);
+      const hasDetectedName = Boolean(
+        result.suggestedName && result.suggestedName !== 'รายจ่ายจากสลิป'
+      );
+
       if (result.amount > 0) {
         setAmount(String(result.amount));
-      } else {
+        if (!hasDetectedName && !result.recipientName && !result.memo) {
+          setSlipError(
+            'อ่านยอดเงินได้แล้ว แต่ไม่พบชื่อผู้รับ/บันทึกช่วยจำในสลิป กรุณาตรวจสอบชื่อรายการด้านล่าง'
+          );
+        }
+      } else if (hasDetectedName || result.recipientName || result.memo) {
+        setAmount('');
         setSlipError('อ่านสลิปได้บางส่วน แต่ไม่พบตัวเลขยอดเงินชัดเจน กรุณากรอกยอดเงินด้านล่าง');
+      } else {
+        setAmount('');
+        setSlipError(
+          'ไม่สามารถอ่านชื่อรายการและจำนวนเงินจากรูปสลิปนี้ได้ชัดเจน กรุณาลองเลือกรูปที่คมชัดขึ้น หรือกรอกข้อมูลด้านล่าง'
+        );
       }
-      if (result.suggestedName) {
+
+      if (result.suggestedName && (hasDetectedName || result.amount > 0)) {
         setName(result.suggestedName);
       }
       if (result.note) {

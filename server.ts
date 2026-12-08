@@ -467,11 +467,24 @@ async function startServer() {
 
       const jsonText = (response.text ?? '{}').trim();
       const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+      const rawAmt =
+        typeof parsed.amount === 'string'
+          ? Number(parsed.amount.replace(/[^\d.]/g, ''))
+          : Number(parsed.amount);
+      const cleanRecipient = String(parsed.recipientName || '').trim();
+      const cleanMemo = String(parsed.memo || '').trim();
+      const cleanSuggested =
+        String(parsed.suggestedName || '').trim() ||
+        cleanMemo ||
+        cleanRecipient;
       res.json({
-        amount: Math.max(0, Math.round((Number(parsed.amount) || 0) * 100) / 100),
-        suggestedName: String(parsed.suggestedName || '').trim(),
-        recipientName: String(parsed.recipientName || '').trim(),
-        memo: String(parsed.memo || '').trim(),
+        amount: Math.max(
+          0,
+          Math.round(((Number.isFinite(rawAmt) ? rawAmt : 0) || 0) * 100) / 100
+        ),
+        suggestedName: cleanSuggested,
+        recipientName: cleanRecipient,
+        memo: cleanMemo,
         bankOrWallet: String(parsed.bankOrWallet || '').trim(),
         dateText: String(parsed.dateText || '').trim(),
         detectedMonth: String(parsed.detectedMonth || '').trim() || activeMonth,
