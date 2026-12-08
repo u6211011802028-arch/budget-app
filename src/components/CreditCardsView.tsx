@@ -12,6 +12,7 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  Camera,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -27,6 +28,10 @@ import {
   Unlink,
   X,
 } from 'lucide-react';
+import {
+  BillImportApplyPayload,
+  CardBillImportModal,
+} from './CardBillImportModal';
 import {
   BudgetCategory,
   BudgetState,
@@ -266,6 +271,10 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const [newLinkExpPaid, setNewLinkExpPaid] = useState(false);
   const [linkModalError, setLinkModalError] = useState('');
 
+  // Bill Image Import Modal State
+  const [billImportCardId, setBillImportCardId] = useState<CreditCardId | null>(null);
+  const [cardImportFeedback, setCardImportFeedback] = useState('');
+
   const editingMetric = useMemo(
     () => cardMetrics.find((cm) => cm.card.id === editingCardId) || null,
     [cardMetrics, editingCardId]
@@ -279,6 +288,11 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
   const linkModalMetric = useMemo(
     () => cardMetrics.find((cm) => cm.card.id === linkModalCardId) || null,
     [cardMetrics, linkModalCardId]
+  );
+
+  const billImportMetric = useMemo(
+    () => cardMetrics.find((cm) => cm.card.id === billImportCardId) || null,
+    [cardMetrics, billImportCardId]
   );
 
   const expenseLinkedCardMap = useMemo(() => {
@@ -1316,6 +1330,34 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
     );
   };
 
+  const handleApplyBillImport = (payload: BillImportApplyPayload) => {
+    const targetCard = cards.find((c) => c.id === payload.cardId);
+    const nextCards = cards.map((card) => {
+      if (card.id !== payload.cardId) return card;
+      const next = { ...card };
+      if (typeof payload.updateCustomBalance === 'number') {
+        next.balanceMode = 'custom';
+        next.customBalance = payload.updateCustomBalance;
+      } else if (payload.switchToScheduleMode) {
+        next.balanceMode = 'schedule';
+      }
+      if (typeof payload.updateMinimumPayment === 'number') {
+        next.minimumPayment = payload.updateMinimumPayment;
+      }
+      return next;
+    });
+
+    onUpdateCreditCards(nextCards, payload.updates);
+    setBillImportCardId(null);
+
+    const unpaidSum = payload.updates
+      .filter((u) => !u.paid)
+      .reduce((s, u) => s + u.amount, 0);
+    setCardImportFeedback(
+      `บันทึกยอดบิลจากรูปเข้า "${targetCard?.name || 'บัตรเครดิต'}" แล้ว ${payload.updates.length} เดือน (ยอดรอจ่าย ฿${fmt(unpaidSum)})`
+    );
+  };
+
   return (
     <section className="space-y-4 sm:space-y-6">
       {/* Summary Header Card */}
@@ -1528,6 +1570,22 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {cardImportFeedback && (
+        <div className="rounded-lg bg-[#E6F3F2] border border-[#006A63]/25 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-heading text-[#004D48]">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#006A63] shrink-0" />
+            <span>{cardImportFeedback}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCardImportFeedback('')}
+            className="text-xs font-semibold hover:underline shrink-0"
+          >
+            ปิด
+          </button>
+        </div>
+      )}
 
       {/* Credit Cards Grid */}
       {cardSectionTab === 'cards' && (
@@ -2002,18 +2060,33 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
 
               {/* Card Footer Actions */}
               <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openSingleEdit(cm)}
-                  className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2.5 py-2 sm:py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>
-                    {card.isCustom
-                      ? 'แก้ไข / ตั้งค่าบัตร'
-                      : 'ตั้งค่าบัตร'}
-                  </span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openSingleEdit(cm)}
+                    className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-[#006A63] hover:text-[#004D48] px-2.5 py-2 sm:py-1.5 rounded-md hover:bg-[#E6F3F2] transition whitespace-nowrap"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>
+                      {card.isCustom
+                        ? 'ตั้งค่าบัตร'
+                        : 'ตั้งค่าบัตร'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCardImportFeedback('');
+                      setBillImportCardId(card.id);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-heading font-semibold text-slate-700 bg-white border border-slate-200 hover:border-[#006A63] hover:text-[#006A63] px-2.5 py-2 sm:py-1.5 rounded-md transition whitespace-nowrap"
+                    title="อัปโหลดรูปภาพบิลรายเดือนเพื่อบันทึกจำนวนเงินอัตโนมัติ"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-[#006A63]" />
+                    <span>อัพรูปยอดบิล</span>
+                  </button>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -4893,6 +4966,15 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Bill Screenshot Upload & Extraction Modal */}
+      <CardBillImportModal
+        cardMetric={billImportMetric}
+        months={state.months}
+        activeMonth={m}
+        onClose={() => setBillImportCardId(null)}
+        onApply={handleApplyBillImport}
+      />
     </section>
   );
 };

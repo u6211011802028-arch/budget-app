@@ -1341,6 +1341,8 @@ export default function App() {
         });
       }
 
+      const allTargetMonths: string[] = [];
+
       if (hasMonthly && monthlyPaymentUpdates) {
         monthlyPaymentUpdates.forEach((upd) => {
           const cardIdx = resolvedCards.findIndex((c) => c.id === upd.cardId);
@@ -1349,6 +1351,9 @@ export default function App() {
           const cleanAmt =
             Math.round(Math.max(0, Number(upd.amount) || 0) * 100) / 100;
           const linked = findLinkedCreditCardExpense(card, nextExpenses);
+          if (upd.month) {
+            allTargetMonths.push(upd.month);
+          }
 
           if (linked) {
             linked.amounts[upd.month] = cleanAmt;
@@ -1385,7 +1390,6 @@ export default function App() {
       }
 
       if (hasInstallmentAdds && installmentScheduleAdditions) {
-        const addedMonths: string[] = [];
         installmentScheduleAdditions.forEach((add) => {
           const cardIdx = resolvedCards.findIndex((c) => c.id === add.cardId);
           if (cardIdx < 0) return;
@@ -1437,27 +1441,30 @@ export default function App() {
               Math.round((prevAmt + add.monthlyAmount) * 100) / 100
             );
             if (add.monthlyAmount > 0) {
-              addedMonths.push(entry.month);
+              allTargetMonths.push(entry.month);
             }
           });
         });
+      }
 
-        if (addedMonths.length > 0) {
-          const expanded = ensureFutureMonthsInState(
-            prev.months,
-            prev.incomes,
-            nextExpenses,
-            prev.activeMonth,
-            addedMonths
-          );
-          return {
-            ...prev,
-            months: expanded.months,
-            incomes: expanded.incomes,
-            creditCards: resolvedCards,
-            expenses: expanded.expenses,
-          };
-        }
+      const missingTargetMonths = allTargetMonths.filter(
+        (mon) => mon && !prev.months.includes(mon)
+      );
+      if (missingTargetMonths.length > 0) {
+        const expanded = ensureFutureMonthsInState(
+          prev.months,
+          prev.incomes,
+          nextExpenses,
+          prev.activeMonth,
+          missingTargetMonths
+        );
+        return {
+          ...prev,
+          months: expanded.months,
+          incomes: expanded.incomes,
+          creditCards: resolvedCards,
+          expenses: expanded.expenses,
+        };
       }
 
       return {
