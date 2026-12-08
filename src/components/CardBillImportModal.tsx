@@ -20,6 +20,13 @@ import {
   fmt,
   parseThaiMonthIndex,
 } from '../data/defaultBudget';
+import {
+  OcrEngineUsed,
+  OcrProgressInfo,
+  RawExtractedBillEntry,
+  extractCardBillSmart,
+  prepareImageDataUrl,
+} from '../services/imageOcr';
 
 export interface BillImportMonthlyUpdate {
   cardId: CreditCardId;
@@ -42,16 +49,6 @@ interface CardBillImportModalProps {
   activeMonth: string;
   onClose: () => void;
   onApply: (payload: BillImportApplyPayload) => void;
-}
-
-interface RawExtractedEntry {
-  rawMonthText: string;
-  dueDateText: string;
-  billingThaiMonth: string;
-  dueThaiMonth: string;
-  amount: number;
-  isPaid: boolean;
-  confidence: 'high' | 'medium' | 'low';
 }
 
 interface ReviewBillRow {
@@ -159,77 +156,6 @@ function resolveCanonicalThaiMonth(
   return activeMonth;
 }
 
-async function prepareImageForOcr(
-  file: File
-): Promise<{ base64: string; mimeType: string; previewUrl: string }> {
-  const previewUrl = URL.createObjectURL(file);
-  const fallbackRead = (): Promise<{
-    base64: string;
-    mimeType: string;
-    previewUrl: string;
-  }> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = String(reader.result || '');
-        const commaIdx = result.indexOf(',');
-        const base64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
-        resolve({
-          base64,
-          mimeType: file.type || 'image/jpeg',
-          previewUrl,
-        });
-      };
-      reader.onerror = () => reject(new Error('อ่านไฟล์รูปภาพไม่สำเร็จ'));
-      reader.readAsDataURL(file);
-    });
-
-  if (typeof document === 'undefined' || typeof Image === 'undefined') {
-    return fallbackRead();
-  }
-
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('decode failed'));
-      el.src = previewUrl;
-    });
-
-    const maxDim = 1800;
-    const longest = Math.max(img.naturalWidth || 0, img.naturalHeight || 0);
-    if (longest <= 0) {
-      return fallbackRead();
-    }
-
-    const scale = longest > maxDim ? maxDim / longest : 1;
-    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
-    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
-
-    // Preserve small/crisp PNGs as-is when <= 2.5MB, otherwise compress smoothly to JPEG
-    if (scale === 1 && file.size <= 2_500_000 && (file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/webp')) {
-      return fallbackRead();
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return fallbackRead();
-    }
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-
-    const outMime = file.type === 'image/png' && file.size <= 1_200_000 ? 'image/png' : 'image/jpeg';
-    const dataUrl = canvas.toDataURL(outMime, 0.9);
-    const commaIdx = dataUrl.indexOf(',');
-    const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-    return { base64, mimeType: outMime, previewUrl };
-  } catch {
-    return fallbackRead();
-  }
-}
-
 export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
   cardMetric,
   months,
@@ -241,6 +167,8 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
   const lastFileRef = useRef<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<OcrProgressInfo | null>(null);
+  const [engineUsed, setEngineUsed] = useState<OcrEngineUsed | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [detectedSource, setDetectedSource] = useState('');
   const [summaryNote, setSummaryNote] = useState('');
@@ -266,6 +194,8 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
       lastFileRef.current = null;
       setRows([]);
       setErrorMsg('');
+      setOcrProgress(null);
+      setEngineUsed(null);
       setDetectedSource('');
       setSummaryNote('');
       setStatementTotalUsed(0);
@@ -310,38 +240,32 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
 
     lastFileRef.current = file;
     setErrorMsg('');
+    setEngineUsed(null);
+    setOcrProgress({
+      stage: 'preparing',
+      progress: 10,
+      message: 'กำลังเตรียมรูปภาพ...',
+    });
     setIsAnalyzing(true);
     try {
-      const prepared = await prepareImageForOcr(file);
+      const prepared = await prepareImageDataUrl(file);
       setPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return prepared.previewUrl;
       });
 
-      const res = await fetch('/api/extract-card-bill', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: prepared.base64,
-          mimeType: prepared.mimeType,
+      const data = await extractCardBillSmart(
+        file,
+        { base64: prepared.base64, mimeType: prepared.mimeType },
+        {
           cardName: cardMetric.card.name,
           activeMonth,
           knownMonths: months,
-        }),
-      });
+        },
+        (progressInfo) => setOcrProgress(progressInfo)
+      );
 
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(
-          typeof data?.error === 'string'
-            ? data.error
-            : 'อ่านรูปภาพบิลไม่สำเร็จ กรุณาลองใหม่'
-        );
-        setRows([]);
-        return;
-      }
-
-      const rawEntries: RawExtractedEntry[] = Array.isArray(data?.entries)
+      const rawEntries: RawExtractedBillEntry[] = Array.isArray(data?.entries)
         ? data.entries
         : [];
 
@@ -377,6 +301,7 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
         };
       });
 
+      setEngineUsed(data.engineUsed);
       setDetectedSource(String(data?.detectedSource || '').trim());
       setSummaryNote(String(data?.summaryNote || '').trim());
       const stUsed = Math.max(0, Number(data?.statementTotalUsed) || 0);
@@ -394,9 +319,10 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
         );
       }
     } catch {
-      setErrorMsg('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์อ่านรูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+      setErrorMsg('อ่านรูปภาพไม่สำเร็จ ลองเลือกรูปที่คมชัดขึ้น หรือเพิ่มเดือนกรอกเองด้านล่าง');
     } finally {
       setIsAnalyzing(false);
+      setOcrProgress(null);
     }
   };
 
@@ -661,15 +587,26 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
             {(previewUrl || rows.length > 0 || isAnalyzing || errorMsg) && (
               <div className={previewUrl ? 'lg:col-span-8 space-y-3.5' : 'lg:col-span-12 space-y-3.5'}>
                 {isAnalyzing && (
-                  <div className="rounded-xl border border-[#006A63]/25 bg-[#E6F3F2]/60 p-5 flex items-center gap-3 text-sm font-heading text-[#004D48]">
-                    <Loader2 className="w-5 h-5 animate-spin text-[#006A63] shrink-0" />
-                    <div>
-                      <div className="font-bold">
-                        กำลังอ่านเดือน จำนวนเงิน และสถานะชำระจากรูปภาพ...
+                  <div className="rounded-xl border border-[#006A63]/25 bg-[#E6F3F2]/60 p-5 space-y-2.5 text-sm font-heading text-[#004D48]">
+                    <div className="flex items-center gap-3">
+                      <Loader2 className="w-5 h-5 animate-spin text-[#006A63] shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold">
+                          {ocrProgress?.message ||
+                            'กำลังอ่านเดือน จำนวนเงิน และสถานะชำระจากรูปภาพ...'}
+                        </div>
+                        <div className="text-xs opacity-80 mt-0.5">
+                          ทำงานได้ทั้งในเบราว์เซอร์และบนเซิร์ฟเวอร์ (ครั้งแรกอาจใช้เวลาโหลดภาษาไทย 2–5 วินาที)
+                        </div>
                       </div>
-                      <div className="text-xs opacity-80 mt-0.5">
-                        ใช้เวลาประมาณ 1–3 วินาที
-                      </div>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-white/80 overflow-hidden">
+                      <div
+                        className="h-full bg-[#006A63] transition-all duration-300"
+                        style={{
+                          width: `${Math.max(12, ocrProgress?.progress || 25)}%`,
+                        }}
+                      />
                     </div>
                   </div>
                 )}
@@ -720,6 +657,16 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
                         </strong>
                         <span aria-hidden="true"> · </span>
                         <span>พบ {rows.length} รายการ</span>
+                        {engineUsed && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="text-[#006A63] font-medium">
+                              {engineUsed === 'ocr'
+                                ? 'อ่านด้วย OCR ในเครื่อง'
+                                : 'อ่านด้วยระบบ AI'}
+                            </span>
+                          </>
+                        )}
                         {summaryNote && (
                           <>
                             <span aria-hidden="true"> · </span>

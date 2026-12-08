@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Receipt, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { BudgetState, ExtraIncomeItem, MonthExpenseView } from '../types/budget';
 import {
   ESSENTIAL_SUBCATEGORIES,
@@ -103,6 +103,7 @@ interface TransactionsViewProps {
   onTransferFuelToBlueCard: (expenseId: number, sourceMonth?: string) => void;
   onOpenIncomeModal: () => void;
   onOpenExpenseModal: () => void;
+  onOpenSlipModal?: () => void;
 }
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
@@ -120,6 +121,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   onTransferFuelToBlueCard,
   onOpenIncomeModal,
   onOpenExpenseModal,
+  onOpenSlipModal,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -636,14 +638,26 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               </select>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenExpenseModal}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-sm font-medium px-3.5 py-2 sm:py-1.5 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              <span>เพิ่มรายจ่าย</span>
-            </button>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+              {onOpenSlipModal && (
+                <button
+                  type="button"
+                  onClick={onOpenSlipModal}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 border border-[#006A63]/40 bg-[#E6F3F2] hover:bg-[#d5ecea] text-[#004D48] font-heading text-sm font-semibold px-3 py-2 sm:py-1.5 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap"
+                >
+                  <Receipt className="w-4 h-4 shrink-0" />
+                  <span>อัพรูปสลิป</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenExpenseModal}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1 bg-[#006A63] hover:bg-[#004D48] text-white font-heading text-sm font-medium px-3.5 py-2 sm:py-1.5 min-h-[42px] sm:min-h-0 rounded-lg transition whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>เพิ่มรายจ่าย</span>
+              </button>
+            </div>
           </div>
         </div>
 

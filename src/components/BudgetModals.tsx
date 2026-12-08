@@ -1,5 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  CheckCircle2,
+  Loader2,
+  Receipt,
+  RefreshCw,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
 import { BudgetCategory, EssentialSubcategory, ExpenseItem } from '../types/budget';
 import {
   ESSENTIAL_SUBCATEGORIES,
@@ -16,9 +25,16 @@ import {
   resolveBlueCardTargetMonth,
   resolveEssentialSubcategory,
 } from '../data/defaultBudget';
+import {
+  OcrProgressInfo,
+  PaymentSlipExtractionResult,
+  extractPaymentSlipSmart,
+  prepareImageDataUrl,
+} from '../services/imageOcr';
 
 interface AddExpenseModalProps {
   isOpen: boolean;
+  initialSlipMode?: boolean;
   months: string[];
   activeMonth: string;
   expenses: ExpenseItem[];
@@ -36,11 +52,13 @@ interface AddExpenseModalProps {
     recurringMonths: number;
     paid: boolean;
     chargeToBlueCard?: boolean;
+    targetMonth?: string;
   }) => void;
 }
 
 export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   isOpen,
+  initialSlipMode = false,
   months,
   activeMonth,
   expenses,
@@ -48,6 +66,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   onRenameExistingExpense,
   onSubmit,
 }) => {
+  const slipFileInputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -58,12 +77,19 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [recurring, setRecurring] = useState(false);
   const [recurringMode, setRecurringMode] = useState<'split' | 'fixed'>('split');
   const [recurringStartMonth, setRecurringStartMonth] = useState(activeMonth);
+  const [singleTargetMonth, setSingleTargetMonth] = useState(activeMonth);
   const [durationMonths, setDurationMonths] = useState('');
   const [recurringEndMonth, setRecurringEndMonth] = useState('');
   const [paid, setPaid] = useState(false);
   const [chargeToBlueCard, setChargeToBlueCard] = useState(true);
   const [isNameDropdownOpen, setIsNameDropdownOpen] = useState(false);
   const [renamedNotice, setRenamedNotice] = useState('');
+  const [slipPreviewUrl, setSlipPreviewUrl] = useState<string | null>(null);
+  const [isScanningSlip, setIsScanningSlip] = useState(false);
+  const [slipProgress, setSlipProgress] = useState<OcrProgressInfo | null>(null);
+  const [slipResult, setSlipResult] = useState<PaymentSlipExtractionResult | null>(null);
+  const [slipError, setSlipError] = useState('');
+  const [isSlipDragging, setIsSlipDragging] = useState(false);
 
   const nameCatalog = useMemo(
     () => buildExpenseNameCatalog(expenses, activeMonth),
@@ -118,10 +144,18 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       resolveBlueCardTargetMonth(
         expenses,
         months,
-        recurring ? effectiveStartMonth : activeMonth
+        recurring ? effectiveStartMonth : singleTargetMonth || activeMonth
       ),
-    [expenses, months, recurring, effectiveStartMonth, activeMonth]
+    [expenses, months, recurring, effectiveStartMonth, singleTargetMonth, activeMonth]
   );
+
+  useEffect(() => {
+    return () => {
+      if (slipPreviewUrl) {
+        URL.revokeObjectURL(slipPreviewUrl);
+      }
+    };
+  }, [slipPreviewUrl]);
 
   useEffect(() => {
     if (isOpen) {
@@ -135,14 +169,109 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       setRecurring(false);
       setRecurringMode('split');
       setRecurringStartMonth(activeMonth);
+      setSingleTargetMonth(activeMonth);
       setDurationMonths('');
       setRecurringEndMonth('');
       setPaid(false);
       setChargeToBlueCard(true);
       setIsNameDropdownOpen(false);
       setRenamedNotice('');
+      setIsScanningSlip(false);
+      setSlipProgress(null);
+      setSlipResult(null);
+      setSlipError('');
+      setSlipPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
     }
   }, [isOpen, activeMonth]);
+
+  const processSlipFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setSlipError('กรุณาเลือกไฟล์รูปภาพสลิป (PNG, JPG, WEBP หรือ HEIC)');
+      return;
+    }
+
+    setSlipError('');
+    setSlipProgress({
+      stage: 'preparing',
+      progress: 10,
+      message: 'กำลังเตรียมรูปสลิป...',
+    });
+    setIsScanningSlip(true);
+
+    try {
+      const prepared = await prepareImageDataUrl(file);
+      setSlipPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return prepared.previewUrl;
+      });
+
+      const result = await extractPaymentSlipSmart(
+        file,
+        { base64: prepared.base64, mimeType: prepared.mimeType },
+        {
+          activeMonth,
+          knownMonths: months,
+          expenses,
+        },
+        (progressInfo) => setSlipProgress(progressInfo)
+      );
+
+      setSlipResult(result);
+      if (result.amount > 0) {
+        setAmount(String(result.amount));
+      } else {
+        setSlipError('อ่านสลิปได้บางส่วน แต่ไม่พบตัวเลขยอดเงินชัดเจน กรุณากรอกยอดเงินด้านล่าง');
+      }
+      if (result.suggestedName) {
+        setName(result.suggestedName);
+      }
+      if (result.note) {
+        setNote(result.note);
+      }
+      if (!categoryManual) {
+        setCategory(result.suggestedCategory);
+      }
+      if (!subCategoryManual && result.suggestedSubCategory) {
+        setSubCategory(result.suggestedSubCategory);
+      }
+      if (result.detectedMonth) {
+        setSingleTargetMonth(result.detectedMonth);
+      }
+      setPaid(result.isPaidDefault);
+    } catch {
+      setSlipError('ไม่สามารถอ่านสลิปนี้ได้ ลองเลือกรูปที่คมชัดขึ้น หรือกรอกข้อมูลด้วยตนเองด้านล่าง');
+    } finally {
+      setIsScanningSlip(false);
+      setSlipProgress(null);
+    }
+  };
+
+  const processSlipFileRef = useRef(processSlipFile);
+  processSlipFileRef.current = processSlipFile;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void processSlipFileRef.current(file);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -244,6 +373,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       recurringMonths: recurring ? effectiveMonths : 1,
       paid: shouldChargeBlueCard ? false : paid,
       chargeToBlueCard: shouldChargeBlueCard,
+      targetMonth: recurring ? effectiveStartMonth : singleTargetMonth || activeMonth,
     });
     onClose();
   };
@@ -300,6 +430,135 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          <input
+            ref={slipFileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                void processSlipFile(file);
+              }
+              e.target.value = '';
+            }}
+          />
+
+          {/* Thai Payment Slip Auto-Fill Dropzone */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsSlipDragging(true);
+            }}
+            onDragLeave={() => setIsSlipDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsSlipDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void processSlipFile(file);
+            }}
+            className={`rounded-xl border p-3 transition ${
+              isSlipDragging
+                ? 'border-[#006A63] bg-[#E6F3F2]'
+                : initialSlipMode || slipPreviewUrl
+                ? 'border-[#006A63]/35 bg-[#E6F3F2]/55'
+                : 'border-dashed border-slate-300 bg-slate-50/80 hover:border-[#006A63]/50'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[#E6F3F2] text-[#006A63] flex items-center justify-center shrink-0">
+                  {isScanningSlip ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : slipPreviewUrl ? (
+                    <Camera className="w-4 h-4" />
+                  ) : (
+                    <Receipt className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-heading font-semibold text-slate-900 truncate">
+                    อัพรูปสลิปจ่ายเงิน (กรอกให้อัตโนมัติ)
+                  </div>
+                  <div className="text-[11px] font-heading text-slate-500 truncate">
+                    {isScanningSlip
+                      ? slipProgress?.message || 'กำลังอ่านข้อมูลจากสลิป...'
+                      : 'สลิปธนาคาร / พร้อมเพย์ / วอลเล็ท · รองรับวางภาพ Ctrl+V'}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isScanningSlip}
+                onClick={() => slipFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg bg-[#006A63] hover:bg-[#004D48] text-white text-xs font-heading font-semibold transition whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                {slipPreviewUrl ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>เปลี่ยนสลิป</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>เลือกรูปสลิป</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {isScanningSlip && (
+              <div className="mt-2.5 w-full h-1.5 rounded-full bg-white overflow-hidden">
+                <div
+                  className="h-full bg-[#006A63] transition-all duration-300"
+                  style={{
+                    width: `${Math.max(12, slipProgress?.progress || 25)}%`,
+                  }}
+                />
+              </div>
+            )}
+
+            {!isScanningSlip && slipPreviewUrl && (
+              <div className="mt-2.5 pt-2.5 border-t border-[#006A63]/15 flex items-start gap-2.5">
+                <img
+                  src={slipPreviewUrl}
+                  alt="ตัวอย่างสลิปจ่ายเงิน"
+                  className="w-12 h-14 object-cover rounded-md border border-slate-200 bg-white shrink-0"
+                />
+                <div className="min-w-0 flex-1 text-[11px] font-heading space-y-0.5">
+                  {slipResult ? (
+                    <>
+                      <div className="flex items-center gap-1 text-[#004D48] font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
+                        <span>
+                          อ่านสลิปแล้ว ({slipResult.engineUsed === 'ocr' ? 'OCR ในเครื่อง' : 'ระบบ AI'})
+                        </span>
+                      </div>
+                      <div className="text-slate-600 truncate">
+                        {slipResult.bankOrWallet || 'สลิปโอนเงิน'}
+                        {slipResult.recipientName ? ` · ถึง ${slipResult.recipientName}` : ''}
+                      </div>
+                      {slipResult.dateText && (
+                        <div className="text-slate-500 truncate">
+                          วันที่ในสลิป: {slipResult.dateText} (ลงเดือน {singleTargetMonth})
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="text-slate-600">อัปโหลดรูปสลิปแล้ว</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {slipError && (
+              <div className="mt-2 text-[11px] font-heading font-medium text-amber-800">
+                {slipError}
+              </div>
+            )}
+          </div>
+
           <div className="relative">
             <div className="flex items-center justify-between gap-2 mb-1">
               <label
@@ -721,6 +980,35 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {!recurring && (slipResult || singleTargetMonth !== activeMonth) && (
+            <div>
+              <label
+                htmlFor="add-expense-single-month"
+                className="block text-xs font-heading font-medium text-slate-600 mb-1"
+              >
+                บันทึกลงเดือน (ตรวจพบจากวันที่สลิป)
+              </label>
+              <select
+                id="add-expense-single-month"
+                value={singleTargetMonth}
+                onChange={(e) => setSingleTargetMonth(e.target.value)}
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-heading bg-white focus:outline-none focus:border-[#006A63]"
+              >
+                {Array.from(
+                  new Set([
+                    ...startMonthOptions.map((o) => o.month),
+                    singleTargetMonth,
+                  ].filter(Boolean))
+                ).map((mon) => (
+                  <option key={mon} value={mon}>
+                    {mon}
+                    {mon === activeMonth ? ' (เดือนที่กำลังดู)' : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 

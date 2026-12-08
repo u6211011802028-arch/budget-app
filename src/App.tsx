@@ -407,6 +407,7 @@ export default function App() {
   // Modals
   const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  const [isExpenseSlipFocus, setIsExpenseSlipFocus] = useState(false);
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
   const [isAddMonthModalOpen, setIsAddMonthModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<MonthExpenseView | null>(null);
@@ -2212,11 +2213,12 @@ export default function App() {
     recurringMonths: number;
     paid: boolean;
     chargeToBlueCard?: boolean;
+    targetMonth?: string;
   }) => {
     if (data.chargeToBlueCard) {
       const baseMon = data.recurring
         ? data.recurringStartMonth || state.activeMonth
-        : state.activeMonth;
+        : data.targetMonth || state.activeMonth;
       const preview = resolveBlueCardTargetMonth(
         state.expenses,
         state.months,
@@ -2227,9 +2229,7 @@ export default function App() {
 
       const previewSeq = buildFutureMonthSequence(
         state.months,
-        data.recurring
-          ? data.recurringStartMonth || state.activeMonth
-          : state.activeMonth,
+        baseMon,
         Math.max(36, (data.recurringMonths || 12) + 6)
       );
       const previewEndIdx = data.recurringEndMonth
@@ -2239,7 +2239,7 @@ export default function App() {
         ? previewEndIdx >= 0
           ? previewSeq.slice(0, previewEndIdx + 1).map((i) => i.month)
           : previewSeq.filter((i) => i.isExisting).map((i) => i.month)
-        : [state.activeMonth];
+        : [baseMon];
       const limitWarning = getBlueCardLimitWarningText(
         applyBlueCardFuelRouting(state, previewMonths, data.amount, state.expenses)
       );
@@ -2247,7 +2247,7 @@ export default function App() {
       setBudgetWithManualSync((prev) => {
         const startMonth = data.recurring
           ? data.recurringStartMonth || prev.activeMonth
-          : prev.activeMonth;
+          : data.targetMonth || prev.activeMonth;
         const futureSeq = buildFutureMonthSequence(
           prev.months,
           startMonth,
@@ -2263,7 +2263,7 @@ export default function App() {
             : futureSeq
                 .filter((i) => i.isExisting)
                 .map((i) => i.month)
-          : [prev.activeMonth];
+          : [startMonth];
 
         return applyBlueCardFuelRouting(
           prev,
@@ -2283,9 +2283,10 @@ export default function App() {
     }
 
     setBudgetWithManualSync((prev) => {
+      const singleTargetMon = data.targetMonth || prev.activeMonth;
       const startMonth = data.recurring
         ? data.recurringStartMonth || prev.activeMonth
-        : prev.activeMonth;
+        : singleTargetMon;
       const futureSeq = buildFutureMonthSequence(
         prev.months,
         startMonth,
@@ -2298,7 +2299,7 @@ export default function App() {
       const amounts: Record<string, number> = {};
       prev.months.forEach((mon) => {
         if (!data.recurring) {
-          amounts[mon] = mon === prev.activeMonth ? data.amount : 0;
+          amounts[mon] = mon === singleTargetMon ? data.amount : 0;
           return;
         }
         const seqIdx = futureSeq.findIndex((item) => item.month === mon);
@@ -2312,7 +2313,9 @@ export default function App() {
         }
       });
 
-      if (data.recurring && data.recurringEndMonth && endIdxInSeq >= 0) {
+      if (!data.recurring) {
+        amounts[singleTargetMon] = data.amount;
+      } else if (data.recurringEndMonth && endIdxInSeq >= 0) {
         futureSeq.forEach((item, idx) => {
           if (!item.isExisting) {
             amounts[item.month] = idx <= endIdxInSeq ? data.amount : 0;
@@ -2342,6 +2345,22 @@ export default function App() {
               : undefined,
         },
       ];
+
+      if (!data.recurring && !prev.months.includes(singleTargetMon)) {
+        const expanded = ensureFutureMonthsInState(
+          prev.months,
+          prev.incomes,
+          nextExpenses,
+          prev.activeMonth,
+          [singleTargetMon]
+        );
+        return {
+          ...prev,
+          months: expanded.months,
+          incomes: expanded.incomes,
+          expenses: expanded.expenses,
+        };
+      }
 
       if (data.recurring && data.recurringEndMonth && endIdxInSeq >= 0) {
         const required = futureSeq.slice(0, endIdxInSeq + 1).map((i) => i.month);
@@ -3265,7 +3284,14 @@ export default function App() {
             }
             onTransferFuelToBlueCard={handleTransferFuelToBlueCard}
             onOpenIncomeModal={() => setIsIncomeModalOpen(true)}
-            onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
+            onOpenExpenseModal={() => {
+              setIsExpenseSlipFocus(false);
+              setIsExpenseModalOpen(true);
+            }}
+            onOpenSlipModal={() => {
+              setIsExpenseSlipFocus(true);
+              setIsExpenseModalOpen(true);
+            }}
           />
         )}
 
@@ -3322,10 +3348,14 @@ export default function App() {
 
       <AddExpenseModal
         isOpen={isExpenseModalOpen}
+        initialSlipMode={isExpenseSlipFocus}
         months={state.months}
         activeMonth={state.activeMonth}
         expenses={state.expenses}
-        onClose={() => setIsExpenseModalOpen(false)}
+        onClose={() => {
+          setIsExpenseModalOpen(false);
+          setIsExpenseSlipFocus(false);
+        }}
         onRenameExistingExpense={handleRenameExpenses}
         onSubmit={handleAddExpense}
       />
