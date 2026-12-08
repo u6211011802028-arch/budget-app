@@ -25,6 +25,7 @@ import {
   OcrProgressInfo,
   RawExtractedBillEntry,
   extractCardBillSmart,
+  isAcceptedImageFile,
   prepareImageDataUrl,
 } from '../services/imageOcr';
 
@@ -233,7 +234,7 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
 
   const processImageFile = async (file: File) => {
     if (!cardMetric) return;
-    if (!file.type.startsWith('image/')) {
+    if (!isAcceptedImageFile(file)) {
       setErrorMsg('กรุณาเลือกไฟล์รูปภาพ (PNG, JPG, WEBP หรือ HEIC)');
       return;
     }
@@ -318,8 +319,11 @@ export const CardBillImportModal: React.FC<CardBillImportModalProps> = ({
           'ไม่พบรายการยอดเงินรายเดือนในรูปภาพ ลองเลือกรูปที่เห็นเดือนและตัวเลขชัดเจน หรือเพิ่มแถวเองด้านล่าง'
         );
       }
-    } catch {
-      setErrorMsg('อ่านรูปภาพไม่สำเร็จ ลองเลือกรูปที่คมชัดขึ้น หรือเพิ่มเดือนกรอกเองด้านล่าง');
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setErrorMsg(
+        `อ่านรูปภาพไม่สำเร็จ${detail} ลองเลือกรูปที่คมชัดขึ้น หรือเพิ่มเดือนกรอกเองด้านล่าง`
+      );
     } finally {
       setIsAnalyzing(false);
       setOcrProgress(null);

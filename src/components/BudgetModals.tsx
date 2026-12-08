@@ -29,6 +29,7 @@ import {
   OcrProgressInfo,
   PaymentSlipExtractionResult,
   extractPaymentSlipSmart,
+  isAcceptedImageFile,
   prepareImageDataUrl,
 } from '../services/imageOcr';
 
@@ -188,7 +189,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   }, [isOpen, activeMonth]);
 
   const processSlipFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
+    if (!isAcceptedImageFile(file)) {
       setSlipError('กรุณาเลือกไฟล์รูปภาพสลิป (PNG, JPG, WEBP หรือ HEIC)');
       return;
     }
@@ -241,8 +242,11 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         setSingleTargetMonth(result.detectedMonth);
       }
       setPaid(result.isPaidDefault);
-    } catch {
-      setSlipError('ไม่สามารถอ่านสลิปนี้ได้ ลองเลือกรูปที่คมชัดขึ้น หรือกรอกข้อมูลด้วยตนเองด้านล่าง');
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setSlipError(
+        `ไม่สามารถอ่านสลิปนี้ได้${detail} ลองเลือกรูปที่คมชัดขึ้น หรือกรอกข้อมูลด้วยตนเองด้านล่าง`
+      );
     } finally {
       setIsScanningSlip(false);
       setSlipProgress(null);

@@ -78,23 +78,135 @@ function isStaticOnlyHostname(): boolean {
   return (
     host.endsWith('.github.io') ||
     host === 'github.io' ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.netlify.app') ||
     window.location.protocol === 'file:'
   );
+}
+
+export function isAcceptedImageFile(file: File): boolean {
+  if (!file) return false;
+  if (file.type && file.type.startsWith('image/')) return true;
+  if (/\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name || '')) {
+    return true;
+  }
+  // Some mobile browsers leave file.type empty for photo-library picks
+  return !file.type;
+}
+
+function getLocalOcrAssetPaths(): {
+  workerPath: string;
+  corePath: string;
+  langPath: string;
+} | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (typeof import.meta !== 'undefined' && typeof import.meta.url === 'string' && /\/assets\//.test(import.meta.url)) {
+      return {
+        workerPath: new URL('../ocr/worker.min.js', import.meta.url).href,
+        corePath: new URL('../ocr', import.meta.url).href,
+        langPath: new URL('../ocr/lang', import.meta.url).href,
+      };
+    }
+    const baseHref =
+      (typeof document !== 'undefined' && document.baseURI) ||
+      window.location.href;
+    return {
+      workerPath: new URL('ocr/worker.min.js', baseHref).href,
+      corePath: new URL('ocr', baseHref).href,
+      langPath: new URL('ocr/lang', baseHref).href,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function createWorkerWithTimeout(
+  createFn: () => Promise<import('tesseract.js').Worker>,
+  timeoutMs = 45000
+): Promise<import('tesseract.js').Worker> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      createFn(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error('หมดเวลาโหลดระบบอ่านภาษาไทย (Timeout)'));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
 }
 
 async function getSharedTesseractWorker(): Promise<import('tesseract.js').Worker> {
   if (!workerPromise) {
     workerPromise = (async () => {
       const { createWorker } = await import('tesseract.js');
-      const worker = await createWorker(['tha', 'eng'], undefined, {
-        logger: (m) => {
-          if (activeProgressListener) {
-            const p = typeof m?.progress === 'number' ? Math.round(m.progress * 100) : 0;
-            activeProgressListener(p, String(m?.status || ''));
-          }
-        },
-      });
-      return worker;
+      const localPaths = getLocalOcrAssetPaths();
+
+      const buildLogger = () => (m: { progress?: number; status?: string }) => {
+        if (activeProgressListener) {
+          const p =
+            typeof m?.progress === 'number' ? Math.round(m.progress * 100) : 0;
+          activeProgressListener(p, String(m?.status || ''));
+        }
+      };
+
+      // 1) Try same-origin self-hosted OCR assets first (zero cross-origin CDN / iOS Safari Blob Worker issues)
+      if (localPaths) {
+        let localReject: ((err: unknown) => void) | null = null;
+        try {
+          const localWorker = await createWorkerWithTimeout(
+            () =>
+              new Promise((resolve, reject) => {
+                localReject = reject;
+                createWorker(['tha', 'eng'], 1, {
+                  workerPath: localPaths.workerPath,
+                  workerBlobURL: false,
+                  corePath: localPaths.corePath,
+                  langPath: localPaths.langPath,
+                  cacheMethod: 'write',
+                  logger: buildLogger(),
+                  errorHandler: (err) => {
+                    localReject?.(
+                      err instanceof Error ? err : new Error(String(err || 'OCR worker error'))
+                    );
+                  },
+                })
+                  .then(resolve)
+                  .catch(reject);
+              }),
+            40000
+          );
+          return localWorker;
+        } catch (localErr) {
+          console.warn('Local OCR worker init failed, trying CDN fallback:', localErr);
+        }
+      }
+
+      // 2) Fallback to CDN worker if local ocr/ assets are unavailable
+      let cdnReject: ((err: unknown) => void) | null = null;
+      const cdnWorker = await createWorkerWithTimeout(
+        () =>
+          new Promise((resolve, reject) => {
+            cdnReject = reject;
+            createWorker(['tha', 'eng'], 1, {
+              cacheMethod: 'write',
+              logger: buildLogger(),
+              errorHandler: (err) => {
+                cdnReject?.(
+                  err instanceof Error ? err : new Error(String(err || 'CDN OCR worker error'))
+                );
+              },
+            })
+              .then(resolve)
+              .catch(reject);
+          }),
+        45000
+      );
+      return cdnWorker;
     })().catch((err) => {
       workerPromise = null;
       throw err;
@@ -178,7 +290,7 @@ export async function prepareImageDataUrl(
   }
 }
 
-async function prepareInputForTesseract(file: File): Promise<File | HTMLCanvasElement> {
+async function prepareInputForTesseract(file: File): Promise<File | Blob> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
     return file;
   }
@@ -205,9 +317,7 @@ async function prepareInputForTesseract(file: File): Promise<File | HTMLCanvasEl
 
     const needsCanvas =
       scale !== 1 ||
-      file.type === 'image/heic' ||
-      file.type === 'image/heif' ||
-      file.type === 'image/webp';
+      (file.type !== 'image/png' && file.type !== 'image/jpeg');
 
     if (!needsCanvas) {
       return file;
@@ -221,7 +331,15 @@ async function prepareInputForTesseract(file: File): Promise<File | HTMLCanvasEl
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas;
+
+    const pngBlob = await new Promise<Blob | null>((resolve) => {
+      try {
+        canvas.toBlob((blob) => resolve(blob), 'image/png');
+      } catch {
+        resolve(null);
+      }
+    });
+    return pngBlob || file;
   } catch {
     return file;
   } finally {
