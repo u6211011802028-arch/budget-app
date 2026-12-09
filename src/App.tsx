@@ -2758,10 +2758,18 @@ export default function App() {
       {/* Top Bar: 3-zone single-row contract */}
       <header className="bg-[#006A63] text-white border-b border-[#004D48] sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 sm:gap-8">
-          {/* Zone 1: Single-line Brand Title */}
-          <span className="text-base sm:text-lg font-heading font-bold tracking-tight whitespace-nowrap shrink-0">
-            วางแผนการเงิน
-          </span>
+          {/* Zone 1: Single-line Brand Title with App Icon */}
+          <div className="flex items-center gap-2 shrink-0">
+            <img
+              src="./icon.svg"
+              alt="โลโก้แอปวางแผนการเงิน"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg ring-1 ring-white/25 shadow-xs shrink-0"
+            />
+            <span className="text-base sm:text-lg font-heading font-bold tracking-tight whitespace-nowrap">
+              วางแผนการเงิน
+            </span>
+          </div>
 
           {/* Zone 2: Concise Navigation Tabs (Desktop/Tablet) */}
           <nav className="hidden sm:flex items-center gap-5 overflow-x-auto h-full">

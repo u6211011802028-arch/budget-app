@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#007A72" />
+      <stop offset="55%" stop-color="#006A63" />
+      <stop offset="100%" stop-color="#00443F" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FCD34D" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="mintBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#99F6E4" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed emerald-teal backdrop for clean iOS/Android mask compatibility -->
+  <rect width="512" height="512" fill="url(#bgGrad)" />
+
+  <!-- Subtle radial highlight -->
+  <circle cx="170" cy="145" r="210" fill="#14B8A6" opacity="0.16" />
+
+  <!-- Warm gold coin peeking behind the rising bars -->
+  <circle cx="192" cy="176" r="52" fill="url(#goldGrad)" />
+  <circle cx="192" cy="176" r="39" fill="none" stroke="#FEF3C7" stroke-width="4" opacity="0.55" />
+
+  <!-- Stylized wallet / chart card bottom-left -->
+  <rect x="92" y="184" width="184" height="170" rx="28" fill="#002D29" opacity="0.35" />
+  <rect x="92" y="176" width="184" height="170" rx="28" fill="#FFFFFF" />
+
+  <!-- Four ascending 40-30-20-10 budget bars inside card -->
+  <rect x="118" y="274" width="26" height="44" rx="8" fill="#006A63" />
+  <rect x="154" y="252" width="26" height="66" rx="8" fill="#0D9488" />
+  <rect x="190" y="228" width="26" height="90" rx="8" fill="url(#goldGrad)" />
+  <rect x="226" y="204" width="26" height="114" rx="8" fill="url(#mintBar)" />
+
+  <!-- Crisp geometric Thai Baht (฿) emblem on the right (gold stem behind white B) -->
+  <rect x="336" y="138" width="24" height="236" rx="12" fill="url(#goldGrad)" />
+  <path
+    d="M296 174
+       H372
+       A41 41 0 0 1 372 256
+       H372
+       A50 50 0 0 1 372 348
+       H296
+       V174 Z
+       M328 201 V239 H362 A19 19 0 0 0 362 201 H328 Z
+       M328 273 V321 H364 A24 24 0 0 0 364 273 H328 Z"
+    fill="#FFFFFF"
+    fill-rule="evenodd"
+  />
+</svg>
