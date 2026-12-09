@@ -54,6 +54,7 @@ import {
   getStoredUserProfile,
   googleSignIn,
   initAuth,
+  isIOSStandaloneMode,
   logout,
   refreshAccessTokenSilently,
   subscribeTokenStorageSync,
@@ -403,6 +404,9 @@ export default function App() {
   const [isAutoSaving, setIsAutoSaving] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncBannerMsg, setSyncBannerMsg] = useState<string | null>(null);
+  const [showIosStandaloneHint, setShowIosStandaloneHint] = useState<boolean>(() =>
+    isIOSStandaloneMode()
+  );
 
   // Modals
   const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
@@ -3230,8 +3234,22 @@ export default function App() {
       )}
 
       {/* Sync Feedback / Error Strip */}
-      {(syncError || syncBannerMsg) && (
-        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4">
+      {(syncError || syncBannerMsg || (showIosStandaloneHint && needsAuth)) && (
+        <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 space-y-2">
+          {showIosStandaloneHint && needsAuth && !syncError && (
+            <div className="flex items-start justify-between gap-3 px-3.5 sm:px-4 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900">
+              <span>
+                ไอคอนหน้าจอโฮมนี้เปิดในโหมดเต็มจอรุ่นเก่าของ iPhone ซึ่ง iOS ไม่แชร์การล็อกอินจาก Safari · แนะนำให้กดปุ่มแชร์ → &quot;เปิดใน Safari&quot; แล้ว &quot;เพิ่มไปยังหน้าจอโฮม&quot; ใหม่อีก 1 ครั้ง ระบบจะจำการล็อกอินต่อเนื่องให้อัตโนมัติครับ
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowIosStandaloneHint(false)}
+                className="px-2 py-1 text-xs font-heading font-semibold hover:underline shrink-0"
+              >
+                ปิด
+              </button>
+            </div>
+          )}
           {syncError ? (
             <div className="flex items-center justify-between gap-3 px-3.5 sm:px-4 py-2.5 rounded-lg bg-orange-50 border border-orange-200 text-xs sm:text-sm text-orange-800">
               <span>{syncError}</span>
@@ -3243,7 +3261,7 @@ export default function App() {
                 ปิด
               </button>
             </div>
-          ) : (
+          ) : syncBannerMsg ? (
             <div className="flex items-center justify-between gap-3 px-3.5 sm:px-4 py-2.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 text-xs sm:text-sm text-[#004D48]">
               <span>{syncBannerMsg}</span>
               <button
@@ -3254,7 +3272,7 @@ export default function App() {
                 ปิด
               </button>
             </div>
-          )}
+          ) : null}
         </div>
       )}
 

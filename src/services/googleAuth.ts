@@ -52,6 +52,20 @@ let cachedAccessToken: string | null = null;
 let cachedExpiresAt = 0;
 let silentRefreshInFlight: Promise<string | null> | null = null;
 
+export function isIOSStandaloneMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  const ua = nav.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && (nav.maxTouchPoints || 0) > 1);
+  if (!isIOS) return false;
+  return Boolean(
+    nav.standalone === true ||
+      window.matchMedia?.('(display-mode: standalone)').matches
+  );
+}
+
 function saveTokenToStorage(
   accessToken: string,
   expiresAt: number,
@@ -262,6 +276,21 @@ export const initAuth = (
     const currentUser = user ?? auth.currentUser;
 
     if (currentUser) {
+      if (currentUser.email) {
+        try {
+          localStorage.setItem(
+            USER_PROFILE_KEY,
+            JSON.stringify({
+              uid: currentUser.uid,
+              email: currentUser.email,
+              displayName: currentUser.displayName ?? null,
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
+
       if (cachedAccessToken && Date.now() < cachedExpiresAt) {
         onAuthSuccess?.(currentUser, cachedAccessToken);
         return;
@@ -295,6 +324,7 @@ export const googleSignIn = async (): Promise<{
   user: User;
   accessToken: string;
 }> => {
+  let cleanups: Array<() => void> = [];
   try {
     isSigningIn = true;
     await setPersistence(auth, browserLocalPersistence);
@@ -313,7 +343,71 @@ export const googleSignIn = async (): Promise<{
       });
     }
 
-    const result = await signInWithPopup(auth, activeProvider);
+    const iosStandalone = isIOSStandaloneMode();
+    const result = await new Promise<Awaited<ReturnType<typeof signInWithPopup>>>(
+      (resolve, reject) => {
+        let settled = false;
+        let sawBackground = false;
+        let returnTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const maxTimer = setTimeout(
+          () => {
+            if (settled) return;
+            settled = true;
+            reject(
+              new Error(
+                iosStandalone
+                  ? 'การเข้าสู่ระบบในโหมดแอปเต็มจอบน iPhone ไม่ตอบสนอง กรุณากดปุ่มแชร์ → "เปิดใน Safari" แล้วเพิ่มลงหน้าจอโฮมใหม่อีกครั้ง'
+                  : 'หมดเวลาการเข้าสู่ระบบ Google กรุณาลองใหม่อีกครั้ง'
+              )
+            );
+          },
+          iosStandalone ? 45000 : 120000
+        );
+        cleanups.push(() => clearTimeout(maxTimer));
+
+        const handleVisibility = () => {
+          if (settled) return;
+          if (document.visibilityState === 'hidden') {
+            sawBackground = true;
+            if (returnTimer) {
+              clearTimeout(returnTimer);
+              returnTimer = null;
+            }
+          } else if (document.visibilityState === 'visible' && sawBackground && iosStandalone) {
+            // In iOS standalone mode, returning from Safari sheet without resolving means opener communication failed
+            if (returnTimer) clearTimeout(returnTimer);
+            returnTimer = setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              reject(
+                new Error(
+                  'ระบบไม่สามารถรับผลการล็อกอินกลับเข้าโหมดเต็มจอบน iPhone ได้ กรุณากดปุ่มแชร์ → "เปิดใน Safari" แล้วเพิ่มลงหน้าจอโฮมใหม่อีกครั้ง'
+                )
+              );
+            }, 2500);
+          }
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+        cleanups.push(() => {
+          document.removeEventListener('visibilitychange', handleVisibility);
+          if (returnTimer) clearTimeout(returnTimer);
+        });
+
+        signInWithPopup(auth, activeProvider)
+          .then((res) => {
+            if (settled) return;
+            settled = true;
+            resolve(res);
+          })
+          .catch((err) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+          });
+      }
+    );
+
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error(
@@ -335,7 +429,22 @@ export const googleSignIn = async (): Promise<{
 
     saveTokenToStorage(credential.accessToken, expiresAt, result.user);
     return { user: result.user, accessToken: credential.accessToken };
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'auth/popup-closed-by-user') {
+      throw new Error('ยกเลิกการเข้าสู่ระบบ Google (ปิดหน้าต่างก่อนเสร็จสิ้น)');
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error(
+        'เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัปหรือเปิดใน Safari แล้วลองใหม่'
+      );
+    }
+    throw err;
   } finally {
+    cleanups.forEach((fn) => fn());
     isSigningIn = false;
   }
 };

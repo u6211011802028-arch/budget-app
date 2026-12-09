@@ -4,7 +4,7 @@
   "description": "ระบบบันทึกรายรับ-รายจ่ายอัตโนมัติเชื่อมต่อ Google Sheets พร้อมแดชบอร์ดกราฟสรุปสถานะทางการเงินตามสูตร 40-30-20-10",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#F4F7F6",
   "theme_color": "#006A63",
   "lang": "th",
