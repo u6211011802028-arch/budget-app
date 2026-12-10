@@ -15,6 +15,7 @@ import {
   BUDGET_CATEGORIES,
   DEFAULT_TARGET_PERCENTAGES,
   computeMonthlyCashflowChain,
+  getMonthIncome,
   resolveCreditCards,
   resolveEssentialSubcategory,
   resolveTargetPercentages,
@@ -578,6 +579,10 @@ interface ParsedSettingsTab {
   activeMonth?: string;
   recurringEndMonths: Record<string, string>;
   settledCarryovers: Record<string, Record<string, string>>;
+  payrollReceiptOverrides: Record<
+    string,
+    { salary14Received?: boolean | null; salary29Received?: boolean | null }
+  >;
 }
 
 function parseSettingsTabRows(
@@ -592,6 +597,10 @@ function parseSettingsTabRows(
   );
   const recurringEndMonths: Record<string, string> = {};
   const settledCarryovers: Record<string, Record<string, string>> = {};
+  const payrollReceiptOverrides: Record<
+    string,
+    { salary14Received?: boolean | null; salary29Received?: boolean | null }
+  > = {};
   if (!replaceMissingWithDefaults) {
     previousState.expenses.forEach((exp) => {
       if (exp.recurringEndMonth) {
@@ -601,6 +610,21 @@ function parseSettingsTabRows(
         settledCarryovers[`${exp.name}::${exp.category}`] = exp.settledInMonth;
       }
     });
+    Object.entries(previousState.incomes || {}).forEach(([mon, inc]) => {
+      if (
+        typeof inc?.salary14Received === 'boolean' ||
+        typeof inc?.salary29Received === 'boolean'
+      ) {
+        payrollReceiptOverrides[mon] = {
+          ...(typeof inc.salary14Received === 'boolean'
+            ? { salary14Received: inc.salary14Received }
+            : {}),
+          ...(typeof inc.salary29Received === 'boolean'
+            ? { salary29Received: inc.salary29Received }
+            : {}),
+        };
+      }
+    });
   }
 
   if (!settingsTabRows || settingsTabRows.length < 2) {
@@ -608,6 +632,7 @@ function parseSettingsTabRows(
       targetPercentages: baseTargets,
       recurringEndMonths,
       settledCarryovers,
+      payrollReceiptOverrides,
     };
   }
 
@@ -682,11 +707,42 @@ function parseSettingsTabRows(
     }
   }
 
+  const rawPayrollOverrides = map.get('payroll_receipt_overrides');
+  if (rawPayrollOverrides && rawPayrollOverrides.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawPayrollOverrides);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.entries(parsed).forEach(([mon, val]) => {
+          const normMon = normalizeMonthLabel(mon) || mon;
+          if (val && typeof val === 'object' && !Array.isArray(val)) {
+            const v = val as Record<string, unknown>;
+            const entry: {
+              salary14Received?: boolean | null;
+              salary29Received?: boolean | null;
+            } = {};
+            if (typeof v.salary14Received === 'boolean') {
+              entry.salary14Received = v.salary14Received;
+            }
+            if (typeof v.salary29Received === 'boolean') {
+              entry.salary29Received = v.salary29Received;
+            }
+            if (Object.keys(entry).length > 0) {
+              payrollReceiptOverrides[normMon] = entry;
+            }
+          }
+        });
+      }
+    } catch {
+      // Keep previous payrollReceiptOverrides if malformed
+    }
+  }
+
   return {
     targetPercentages,
     activeMonth,
     recurringEndMonths,
     settledCarryovers,
+    payrollReceiptOverrides,
   };
 }
 
@@ -885,6 +941,14 @@ export function parseGoogleSheetsToBudget(
       ...(endMon && !exp.recurringEndMonth ? { recurringEndMonth: endMon } : {}),
       ...(settled ? { settledInMonth: settled } : {}),
     };
+  });
+  Object.entries(parsedSettings.payrollReceiptOverrides).forEach(([mon, ov]) => {
+    if (res.state.incomes[mon]) {
+      res.state.incomes[mon] = {
+        ...res.state.incomes[mon],
+        ...ov,
+      };
+    }
   });
   return res;
 }
@@ -1419,6 +1483,7 @@ export async function writeBudgetStateToTabs(
         (sum, exp) => sum + (exp.paid?.[m] ? Number(exp.amounts?.[m]) || 0 : 0),
         0
       );
+      const monthIncomeInfo = getMonthIncome(state, m);
       const actualRemaining = chainInfo
         ? chainInfo.calculatedNet
         : Math.round((netInc - monthExpTotal) * 100) / 100;
@@ -1427,7 +1492,8 @@ export async function writeBudgetStateToTabs(
         Number.isFinite(inc.manualActualRemaining)
           ? Math.round(inc.manualActualRemaining * 100) / 100
           : '';
-      const cashInHand = Math.round((netInc - monthPaidTotal) * 100) / 100;
+      const cashInHand =
+        Math.round((monthIncomeInfo.receivedTotal - monthPaidTotal) * 100) / 100;
       return [
         m,
         sal14,
@@ -1543,6 +1609,22 @@ export async function writeBudgetStateToTabs(
           settledCarryoversMap[`${exp.name}::${exp.category}`] = exp.settledInMonth;
         }
       });
+      const payrollOverridesMap: Record<
+        string,
+        { salary14Received?: boolean; salary29Received?: boolean }
+      > = {};
+      Object.entries(state.incomes || {}).forEach(([mon, inc]) => {
+        const entry: { salary14Received?: boolean; salary29Received?: boolean } = {};
+        if (typeof inc?.salary14Received === 'boolean') {
+          entry.salary14Received = inc.salary14Received;
+        }
+        if (typeof inc?.salary29Received === 'boolean') {
+          entry.salary29Received = inc.salary29Received;
+        }
+        if (Object.keys(entry).length > 0) {
+          payrollOverridesMap[mon] = entry;
+        }
+      });
       const settingsHeaders = ['รหัสตั้งค่า', 'รายละเอียด', 'ค่าที่ตั้ง'];
       const settingsRows: (string | number)[][] = [
         ['target_essential', 'สัดส่วนเป้าหมาย: ค่าใช้จ่ายจำเป็น (%)', targets.essential],
@@ -1559,6 +1641,11 @@ export async function writeBudgetStateToTabs(
           'settled_carryovers',
           'ประวัติชำระรายการค้างจ่ายข้ามเดือน (JSON)',
           JSON.stringify(settledCarryoversMap),
+        ],
+        [
+          'payroll_receipt_overrides',
+          'สถานะรับเงินเดือนรอบ 14 / 29 ที่ระบุเอง (JSON)',
+          JSON.stringify(payrollOverridesMap),
         ],
       ];
       rangesToClear.push(`'ตั้งค่าระบบ'!A1:D50`);

@@ -1713,6 +1713,44 @@ export default function App() {
     });
   };
 
+  const handleTogglePayrollReceived = (
+    round: '14' | '29',
+    received: boolean | null
+  ) => {
+    setState((prev) => {
+      const m = prev.activeMonth;
+      const existing = prev.incomes[m] || {
+        salary: 0,
+        salary29: 0,
+        side: 0,
+        extras: [],
+        socialSecurity: 0,
+        providentFund: 0,
+      };
+      const nextEntry = { ...existing };
+      if (round === '14') {
+        if (received === null) {
+          delete nextEntry.salary14Received;
+        } else {
+          nextEntry.salary14Received = received;
+        }
+      } else {
+        if (received === null) {
+          delete nextEntry.salary29Received;
+        } else {
+          nextEntry.salary29Received = received;
+        }
+      }
+      return {
+        ...prev,
+        incomes: {
+          ...prev.incomes,
+          [m]: nextEntry,
+        },
+      };
+    });
+  };
+
   const handleUpdateManualActualRemaining = (amount: number | null) => {
     setState((prev) => {
       const m = prev.activeMonth;
@@ -3295,6 +3333,7 @@ export default function App() {
           <TransactionsView
             state={state}
             onUpdateBaseIncome={handleUpdateBaseIncome}
+            onTogglePayrollReceived={handleTogglePayrollReceived}
             onUpdatePayrollDeductions={handleUpdatePayrollDeductions}
             onUpdateManualActualRemaining={handleUpdateManualActualRemaining}
             onEditExtraIncome={(index, item) =>

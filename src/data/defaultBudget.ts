@@ -18,6 +18,7 @@ import {
   ExpenseItem,
   MonthCashflowInfo,
   MonthExpenseView,
+  MonthIncome,
   ProjectionMonthRow,
   RecoveryRoadmapStep,
   TargetPercentages,
@@ -1027,7 +1028,81 @@ export function fmtCompact(num: number): string {
   });
 }
 
-export function getBaseMonthIncome(state: BudgetState, month: string) {
+export interface PayrollReceiptStatus {
+  monthRelation: 'past' | 'current' | 'future' | 'unknown';
+  payday14Day: number;
+  payday29Day: number;
+  isSalary14DueByDate: boolean;
+  isSalary29DueByDate: boolean;
+  isSalary14Received: boolean;
+  isSalary29Received: boolean;
+  isSalary14Overridden: boolean;
+  isSalary29Overridden: boolean;
+}
+
+export function getPayrollReceiptStatus(
+  month: string,
+  inc?: Partial<MonthIncome> | null,
+  now: Date = new Date()
+): PayrollReceiptStatus {
+  const monOrd = parseThaiMonthIndex(month);
+  const calOrd = parseThaiMonthIndex(getCurrentThaiMonthLabel(now));
+  const payday14Day = 14;
+  let payday29Day = 29;
+  let monthRelation: PayrollReceiptStatus['monthRelation'] = 'unknown';
+  let isSalary14DueByDate = true;
+  let isSalary29DueByDate = true;
+
+  if (monOrd !== null && calOrd !== null) {
+    const beYear = Math.floor(monOrd / 12);
+    const mIdx = ((monOrd % 12) + 12) % 12;
+    const adYear = beYear - 543;
+    const lastDayOfMonth = new Date(adYear, mIdx + 1, 0).getDate();
+    payday29Day = Math.min(29, lastDayOfMonth);
+
+    if (monOrd < calOrd) {
+      monthRelation = 'past';
+      isSalary14DueByDate = true;
+      isSalary29DueByDate = true;
+    } else if (monOrd > calOrd) {
+      monthRelation = 'future';
+      isSalary14DueByDate = false;
+      isSalary29DueByDate = false;
+    } else {
+      monthRelation = 'current';
+      const todayDate = now.getDate();
+      isSalary14DueByDate = todayDate >= payday14Day;
+      isSalary29DueByDate = todayDate >= payday29Day;
+    }
+  }
+
+  const hasOverride14 = typeof inc?.salary14Received === 'boolean';
+  const hasOverride29 = typeof inc?.salary29Received === 'boolean';
+  const isSalary14Received = hasOverride14
+    ? Boolean(inc?.salary14Received)
+    : isSalary14DueByDate;
+  const isSalary29Received = hasOverride29
+    ? Boolean(inc?.salary29Received)
+    : isSalary29DueByDate;
+
+  return {
+    monthRelation,
+    payday14Day,
+    payday29Day,
+    isSalary14DueByDate,
+    isSalary29DueByDate,
+    isSalary14Received,
+    isSalary29Received,
+    isSalary14Overridden: hasOverride14,
+    isSalary29Overridden: hasOverride29,
+  };
+}
+
+export function getBaseMonthIncome(
+  state: BudgetState,
+  month: string,
+  now: Date = new Date()
+) {
   const inc = state.incomes[month] || {
     salary: 0,
     salary29: 0,
@@ -1048,9 +1123,18 @@ export function getBaseMonthIncome(state: BudgetState, month: string) {
   const effectiveProvidentFund = salary > 0 ? Math.min(salary, providentFund) : 0;
   const effectiveSocialSecurity = salary29 > 0 ? Math.min(salary29, socialSecurity) : 0;
   const deductionsTotal = effectiveSocialSecurity + effectiveProvidentFund;
-  const salaryNet14 = salary - effectiveProvidentFund;
-  const salaryNet29 = salary29 - effectiveSocialSecurity;
-  const salaryNetTotal = salaryNet14 + salaryNet29;
+  const salaryNet14 = round2(salary - effectiveProvidentFund);
+  const salaryNet29 = round2(salary29 - effectiveSocialSecurity);
+  const salaryNetTotal = round2(salaryNet14 + salaryNet29);
+  const payrollStatus = getPayrollReceiptStatus(month, inc, now);
+  const receivedSalary14 = payrollStatus.isSalary14Received ? salaryNet14 : 0;
+  const receivedSalary29 = payrollStatus.isSalary29Received ? salaryNet29 : 0;
+  const pendingSalary14 = payrollStatus.isSalary14Received ? 0 : salaryNet14;
+  const pendingSalary29 = payrollStatus.isSalary29Received ? 0 : salaryNet29;
+  const pendingSalaryTotal = round2(pendingSalary14 + pendingSalary29);
+  const receivedNewIncomeTotal = round2(
+    receivedSalary14 + receivedSalary29 + side + extrasTotal
+  );
   const manualActualRemaining =
     typeof inc.manualActualRemaining === 'number' &&
     Number.isFinite(inc.manualActualRemaining)
@@ -1064,6 +1148,13 @@ export function getBaseMonthIncome(state: BudgetState, month: string) {
     salaryNet14,
     salaryNet29,
     salaryNetTotal,
+    payrollStatus,
+    receivedSalary14,
+    receivedSalary29,
+    pendingSalary14,
+    pendingSalary29,
+    pendingSalaryTotal,
+    receivedNewIncomeTotal,
     side,
     extras,
     extrasTotal,
@@ -1149,8 +1240,12 @@ export function computeMonthlyCashflowChain(
   return map;
 }
 
-export function getMonthIncome(state: BudgetState, month: string) {
-  const base = getBaseMonthIncome(state, month);
+export function getMonthIncome(
+  state: BudgetState,
+  month: string,
+  now: Date = new Date()
+) {
+  const base = getBaseMonthIncome(state, month, now);
   const chain = computeMonthlyCashflowChain(state);
   const info = chain[month];
   const rolloverFromPrevMonth = info ? info.rolloverFromPrevMonth : 0;
@@ -1161,6 +1256,7 @@ export function getMonthIncome(state: BudgetState, month: string) {
     rolloverFromPrevMonth,
     rolloverSourceMonth,
     rolloverSourceType,
+    receivedTotal: round2(base.receivedNewIncomeTotal + rolloverFromPrevMonth),
     total: round2(base.newIncomeTotal + rolloverFromPrevMonth),
   };
 }

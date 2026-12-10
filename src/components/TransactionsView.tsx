@@ -79,6 +79,7 @@ const InlineAmountInput: React.FC<InlineAmountInputProps> = ({
 interface TransactionsViewProps {
   state: BudgetState;
   onUpdateBaseIncome: (salary: number, salary29: number, side: number) => void;
+  onTogglePayrollReceived?: (round: '14' | '29', received: boolean | null) => void;
   onUpdatePayrollDeductions: (
     socialSecurity: number,
     providentFund: number,
@@ -109,6 +110,7 @@ interface TransactionsViewProps {
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   state,
   onUpdateBaseIncome,
+  onTogglePayrollReceived,
   onUpdatePayrollDeductions,
   onUpdateManualActualRemaining,
   onEditExtraIncome,
@@ -149,7 +151,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const paidTotal = exps.filter((e) => e.isPaid).reduce((s, e) => s + e.amount, 0);
   const unpaidTotal = exps.filter((e) => !e.isPaid).reduce((s, e) => s + e.amount, 0);
   const netRemaining = incData.total - totalExpense;
-  const cashInHandNow = incData.total - paidTotal;
+  const cashInHandNow = incData.receivedTotal - paidTotal;
   const effectiveRemaining =
     incData.manualActualRemaining !== null
       ? incData.manualActualRemaining
@@ -185,13 +187,22 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="bg-white rounded-xl p-3.5 sm:p-4 border border-slate-200">
           <div className="text-[11px] sm:text-xs font-heading text-slate-500">
-            รายรับพร้อมใช้ · {m}
+            {incData.pendingSalaryTotal > 0
+              ? `รายรับเข้าแล้ว · ${m}`
+              : `รายรับพร้อมใช้ · ${m}`}
           </div>
           <div className="text-lg sm:text-2xl font-num font-bold text-slate-900 mt-1">
-            ฿{fmt(incData.total)}
+            ฿{fmt(incData.pendingSalaryTotal > 0 ? incData.receivedTotal : incData.total)}
           </div>
           <div className="text-[11px] font-heading text-slate-500 mt-1 leading-snug">
-            {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
+            {incData.pendingSalaryTotal > 0 ? (
+              <span>
+                <span className="text-amber-700 font-medium">
+                  รอเข้า 14/29 อีก ฿{fmt(incData.pendingSalaryTotal)}
+                </span>
+                {' · '}ทั้งเดือนที่ตั้งไว้ ฿{fmt(incData.total)}
+              </span>
+            ) : incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
               <span className="text-[#006A63] font-medium">
                 รายรับใหม่ ฿{fmt(incData.newIncomeTotal)} + ยกมาจาก {incData.rolloverSourceMonth} ฿{fmt(incData.rolloverFromPrevMonth)}
               </span>
@@ -239,7 +250,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               effectiveRemaining < 0 ? 'text-orange-800' : 'text-[#006A63]'
             }`}
           >
-            เงินเหลือใช้จริง · {m}
+            {incData.pendingSalaryTotal > 0 && incData.manualActualRemaining === null
+              ? `คาดการณ์จบเดือน · ${m}`
+              : `เงินเหลือใช้จริง · ${m}`}
           </div>
           <div
             className={`text-lg sm:text-2xl font-num font-bold mt-1 ${
@@ -252,6 +265,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           <div className="text-[11px] font-heading text-slate-600 mt-1 leading-snug">
             {incData.manualActualRemaining !== null
               ? `ระบุยอดเอง · ในระบบ ฿${fmt(netRemaining)}`
+              : incData.pendingSalaryTotal > 0
+              ? 'หลังเงินเดือนครบทั้งเดือน − รายจ่ายทั้งหมด'
               : 'รายรับสุทธิ − รายจ่ายทั้งหมดในเดือนนี้'}
           </div>
         </div>
@@ -269,7 +284,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             {fmt(Math.abs(cashInHandNow))}
           </div>
           <div className="text-[11px] font-heading text-slate-500 mt-1 leading-snug">
-            หักเฉพาะรายการที่ติ๊กชำระแล้ว ({exps.filter((e) => e.isPaid).length}/{exps.length} บิล)
+            {incData.pendingSalaryTotal > 0
+              ? `รับเข้าแล้ว ฿${fmt(incData.receivedTotal)} − จ่ายแล้ว ฿${fmt(paidTotal)}`
+              : `หักเฉพาะรายการที่ติ๊กชำระแล้ว (${exps.filter((e) => e.isPaid).length}/${exps.length} บิล)`}
           </div>
         </div>
       </div>
@@ -279,6 +296,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         month={m}
         calculatedNet={netRemaining}
         calculatedCashInHand={cashInHandNow}
+        pendingSalaryTotal={incData.pendingSalaryTotal}
         unpaidTotal={unpaidTotal}
         manualActualRemaining={incData.manualActualRemaining}
         rolloverFromPrevMonth={incData.rolloverFromPrevMonth}
@@ -327,12 +345,27 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <label
-              htmlFor="input-salary"
-              className="block text-xs font-heading text-slate-500 mb-1.5"
-            >
-              เงินเดือนรอบวันที่ 14 (บาท)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="input-salary"
+                className="block text-xs font-heading text-slate-500"
+              >
+                เงินเดือนรอบวันที่ 14 (บาท)
+              </label>
+              {incData.salary > 0 && (
+                <span
+                  className={`text-[10px] font-heading font-semibold px-1.5 py-0.5 rounded ${
+                    incData.payrollStatus.isSalary14Received
+                      ? 'bg-[#E6F3F2] text-[#006A63]'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {incData.payrollStatus.isSalary14Received
+                    ? 'เข้าแล้ว'
+                    : `รอเข้าวันที่ ${incData.payrollStatus.payday14Day}`}
+                </span>
+              )}
+            </div>
             <input
               id="input-salary"
               type="number"
@@ -366,15 +399,56 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 )}
               </div>
             )}
+            {incData.salary > 0 &&
+              incData.payrollStatus.monthRelation === 'current' &&
+              onTogglePayrollReceived && (
+                <div className="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[11px] font-heading">
+                  <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={incData.payrollStatus.isSalary14Received}
+                      onChange={(e) =>
+                        onTogglePayrollReceived('14', e.target.checked)
+                      }
+                      className="w-3.5 h-3.5 accent-[#006A63] rounded"
+                    />
+                    <span>รับเงินรอบ 14 เข้าบัญชีแล้ว</span>
+                  </label>
+                  {incData.payrollStatus.isSalary14Overridden && (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePayrollReceived('14', null)}
+                      className="text-[10px] text-[#006A63] hover:underline whitespace-nowrap"
+                    >
+                      ตามวันที่
+                    </button>
+                  )}
+                </div>
+              )}
           </div>
 
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-            <label
-              htmlFor="input-salary-29"
-              className="block text-xs font-heading text-slate-500 mb-1.5"
-            >
-              เงินเดือนรอบวันที่ 29 (บาท)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="input-salary-29"
+                className="block text-xs font-heading text-slate-500"
+              >
+                เงินเดือนรอบวันที่ 29 (บาท)
+              </label>
+              {incData.salary29 > 0 && (
+                <span
+                  className={`text-[10px] font-heading font-semibold px-1.5 py-0.5 rounded ${
+                    incData.payrollStatus.isSalary29Received
+                      ? 'bg-[#E6F3F2] text-[#006A63]'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {incData.payrollStatus.isSalary29Received
+                    ? 'เข้าแล้ว'
+                    : `รอเข้าวันที่ ${incData.payrollStatus.payday29Day}`}
+                </span>
+              )}
+            </div>
             <input
               id="input-salary-29"
               type="number"
@@ -408,6 +482,32 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                 )}
               </div>
             )}
+            {incData.salary29 > 0 &&
+              incData.payrollStatus.monthRelation === 'current' &&
+              onTogglePayrollReceived && (
+                <div className="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[11px] font-heading">
+                  <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={incData.payrollStatus.isSalary29Received}
+                      onChange={(e) =>
+                        onTogglePayrollReceived('29', e.target.checked)
+                      }
+                      className="w-3.5 h-3.5 accent-[#006A63] rounded"
+                    />
+                    <span>รับเงินรอบ 29 เข้าบัญชีแล้ว</span>
+                  </label>
+                  {incData.payrollStatus.isSalary29Overridden && (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePayrollReceived('29', null)}
+                      className="text-[10px] text-[#006A63] hover:underline whitespace-nowrap"
+                    >
+                      ตามวันที่
+                    </button>
+                  )}
+                </div>
+              )}
           </div>
 
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
@@ -499,25 +599,34 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
           <div className="p-3.5 rounded-lg bg-[#E6F3F2] border border-[#006A63]/20 flex flex-col justify-center">
             <span className="text-xs font-heading text-[#006A63]">
-              {incData.rolloverFromPrevMonth > 0
+              {incData.pendingSalaryTotal > 0
+                ? 'รายรับที่เข้าแล้วตอนนี้'
+                : incData.rolloverFromPrevMonth > 0
                 ? 'รายรับพร้อมใช้รวมยอดยกมา'
                 : incData.deductionsTotal > 0
                 ? 'รายรับสุทธิหลังหักเดือนนี้'
                 : 'รวมรายรับทั้งหมดเดือนนี้'}
             </span>
             <span className="text-2xl font-num font-bold text-[#006A63] mt-0.5">
-              ฿{fmt(incData.total)}
+              ฿{fmt(incData.pendingSalaryTotal > 0 ? incData.receivedTotal : incData.total)}
             </span>
-            {(incData.rolloverFromPrevMonth > 0 || incData.deductionsTotal > 0 || incData.salary29 > 0) && (
-              <span className="text-[11px] font-num text-[#004D48]/85 mt-0.5">
-                {incData.rolloverFromPrevMonth > 0
-                  ? `รับใหม่สุทธิ ฿${fmt(incData.newIncomeTotal)} + ยกมา ฿${fmt(incData.rolloverFromPrevMonth)}`
-                  : incData.salary29 > 0
-                  ? `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)} · รอบ 29 สุทธิ ฿${fmt(incData.salaryNet29)}`
-                  : incData.socialSecurity > 0
-                  ? `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)} · รอเงินรอบ 29 เข้าก่อนหัก ปกส.`
-                  : `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)}`}
+            {incData.pendingSalaryTotal > 0 ? (
+              <span className="text-[11px] font-num text-[#004D48]/85 mt-0.5 leading-snug">
+                รอเข้า +฿{fmt(incData.pendingSalaryTotal)}
+                {' · '}แผนทั้งเดือน ฿{fmt(incData.total)}
               </span>
+            ) : (
+              (incData.rolloverFromPrevMonth > 0 || incData.deductionsTotal > 0 || incData.salary29 > 0) && (
+                <span className="text-[11px] font-num text-[#004D48]/85 mt-0.5">
+                  {incData.rolloverFromPrevMonth > 0
+                    ? `รับใหม่สุทธิ ฿${fmt(incData.newIncomeTotal)} + ยกมา ฿${fmt(incData.rolloverFromPrevMonth)}`
+                    : incData.salary29 > 0
+                    ? `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)} · รอบ 29 สุทธิ ฿${fmt(incData.salaryNet29)}`
+                    : incData.socialSecurity > 0
+                    ? `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)} · รอเงินรอบ 29 เข้าก่อนหัก ปกส.`
+                    : `รอบ 14 สุทธิ ฿${fmt(incData.salaryNet14)}`}
+                </span>
+              )
             )}
           </div>
         </div>

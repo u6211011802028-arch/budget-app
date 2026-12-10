@@ -20,6 +20,8 @@ export interface MonthIncome {
   socialSecurity?: number;
   providentFund?: number;
   manualActualRemaining?: number | null;
+  salary14Received?: boolean | null;
+  salary29Received?: boolean | null;
 }
 
 export type EssentialSubcategory =

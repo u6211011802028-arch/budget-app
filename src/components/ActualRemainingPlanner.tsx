@@ -6,6 +6,7 @@ interface ActualRemainingPlannerProps {
   month: string;
   calculatedNet: number;
   calculatedCashInHand: number;
+  pendingSalaryTotal?: number;
   unpaidTotal: number;
   manualActualRemaining: number | null;
   rolloverFromPrevMonth?: number;
@@ -17,6 +18,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
   month,
   calculatedNet,
   calculatedCashInHand,
+  pendingSalaryTotal = 0,
   unpaidTotal,
   manualActualRemaining,
   rolloverFromPrevMonth = 0,
@@ -36,7 +38,9 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
   }, [manualActualRemaining, month]);
 
   const isManual = manualActualRemaining !== null;
-  const activeBaseRemaining = isManual ? manualActualRemaining : calculatedNet;
+  const hasPendingSalary = pendingSalaryTotal > 0;
+  const autoBaseRemaining = hasPendingSalary ? calculatedCashInHand : calculatedNet;
+  const activeBaseRemaining = isManual ? manualActualRemaining : autoBaseRemaining;
   const spendableBeforeCycle =
     isManual && deductUnpaidBills
       ? activeBaseRemaining - unpaidTotal
@@ -157,7 +161,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
               value={draftValue}
               onChange={(e) => handleInputChange(e.target.value)}
               onBlur={handleInputBlur}
-              placeholder={`คำนวณจากระบบ: ${calculatedNet.toFixed(0)}`}
+              placeholder={`คำนวณจากระบบ: ${autoBaseRemaining.toFixed(0)}`}
               className="w-full min-h-[44px] bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-lg font-num font-bold text-slate-900 focus:outline-none focus:border-[#006A63]"
             />
           </div>
@@ -166,7 +170,7 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
             {isManual ? (
               <>
                 <span className="text-[#006A63] font-heading font-medium">
-                  หัก/เพิ่มอัตโนมัติเมื่อจดรายรับ-จ่ายใหม่ · ในระบบ ฿{fmt(calculatedNet)}
+                  หัก/เพิ่มอัตโนมัติเมื่อจดรายรับ-จ่ายใหม่ · คาดการณ์จบเดือน ฿{fmt(calculatedNet)}
                 </span>
                 {Math.abs(unrecordedDiff) >= 1 && (
                   <span className="text-slate-500">
@@ -176,6 +180,10 @@ export const ActualRemainingPlanner: React.FC<ActualRemainingPlannerProps> = ({
                   </span>
                 )}
               </>
+            ) : hasPendingSalary ? (
+              <span className="text-slate-600 font-heading">
+                คิดจากเงินที่เข้าแล้วในมือตอนนี้ (฿{fmt(calculatedCashInHand)}) · ยังไม่รวมเงินรอบ 14/29 ที่รอเข้า (จบเดือน ฿{fmt(calculatedNet)})
+              </span>
             ) : (
               <span className="text-slate-500 font-heading">
                 กำลังใช้ยอดคำนวณอัตโนมัติ (รับ − จ่ายทั้งหมด) · พิมพ์ตัวเลขเพื่อกำหนดยอดจริงได้ทันที

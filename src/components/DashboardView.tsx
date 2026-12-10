@@ -178,7 +178,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
 
   const net = incData.total - totalExpense;
-  const cashInHandNow = incData.total - paidTotal;
+  const cashInHandNow = incData.receivedTotal - paidTotal;
   const effectiveRemaining =
     incData.manualActualRemaining !== null
       ? incData.manualActualRemaining
@@ -615,7 +615,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white rounded-xl p-3.5 sm:p-5 border border-slate-200 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1.5">
             <span className="text-[11px] sm:text-xs font-heading font-medium text-slate-500 truncate">
-              {incData.deductionsTotal > 0 ? `รายรับสุทธิ · ${m}` : `รายรับรวม · ${m}`}
+              {incData.pendingSalaryTotal > 0
+                ? `รายรับเข้าแล้ว · ${m}`
+                : incData.deductionsTotal > 0
+                ? `รายรับสุทธิ · ${m}`
+                : `รายรับรวม · ${m}`}
             </span>
             <button
               type="button"
@@ -626,13 +630,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
           <div className="text-lg sm:text-2xl xl:text-3xl font-num font-bold text-slate-900 mt-1.5 sm:mt-2">
-            ฿{fmt(incData.total)}
+            ฿{fmt(incData.pendingSalaryTotal > 0 ? incData.receivedTotal : incData.total)}
           </div>
           <div
             className="text-[11px] sm:text-xs text-slate-500 mt-1.5 sm:mt-2 line-clamp-2 sm:truncate"
-            title={`รายรับใหม่: ฿${fmtCompact(incData.newIncomeTotal)}${incData.rolloverFromPrevMonth > 0 ? ` · ยกมาจาก ${incData.rolloverSourceMonth}: +฿${fmtCompact(incData.rolloverFromPrevMonth)}` : ''} · รอบ 14: ฿${fmtCompact(incData.salary)} - กองทุนสำรองฯ ฿${fmtCompact(incData.effectiveProvidentFund)} = ฿${fmtCompact(incData.salaryNet14)} · รอบ 29: ฿${fmtCompact(incData.salary29)} - ปกส. ฿${fmtCompact(incData.effectiveSocialSecurity)} = ฿${fmtCompact(incData.salaryNet29)}`}
+            title={`เข้าแล้วตอนนี้: ฿${fmtCompact(incData.receivedTotal)} · รอเงินเดือนเข้า: ฿${fmtCompact(incData.pendingSalaryTotal)} · แผนทั้งเดือน: ฿${fmtCompact(incData.total)}${incData.rolloverFromPrevMonth > 0 ? ` (รวมยกมาจาก ${incData.rolloverSourceMonth}: +฿${fmtCompact(incData.rolloverFromPrevMonth)})` : ''} · รอบ 14: ฿${fmtCompact(incData.salaryNet14)} · รอบ 29: ฿${fmtCompact(incData.salaryNet29)}`}
           >
-            {incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
+            {incData.pendingSalaryTotal > 0 ? (
+              <span>
+                <span className="text-amber-700 font-medium">
+                  รอเข้า 14/29 อีก ฿{fmtCompact(incData.pendingSalaryTotal)}
+                </span>
+                {' · '}
+                ทั้งเดือน ฿{fmtCompact(incData.total)}
+              </span>
+            ) : incData.rolloverFromPrevMonth > 0 && incData.rolloverSourceMonth ? (
               <span className="text-[#006A63] font-medium">
                 รับใหม่ ฿{fmtCompact(incData.newIncomeTotal)} + ยกมาจาก {incData.rolloverSourceMonth} ฿{fmtCompact(incData.rolloverFromPrevMonth)}
               </span>
@@ -682,53 +694,62 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Actual Monthly Remaining Cash */}
-        <div
-          className={`rounded-xl p-3.5 sm:p-5 border flex flex-col justify-between ${
-            effectiveRemaining < 0
-              ? 'bg-orange-50/50 border-orange-300'
-              : 'bg-[#E6F3F2]/55 border-[#006A63]/35'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span
-              className={`text-[11px] sm:text-xs font-heading font-semibold truncate ${
-                effectiveRemaining < 0 ? 'text-orange-800' : 'text-[#006A63]'
+        {(() => {
+          const isPendingDisplay =
+            incData.pendingSalaryTotal > 0 && incData.manualActualRemaining === null;
+          const cardValue = isPendingDisplay ? cashInHandNow : effectiveRemaining;
+          return (
+            <div
+              className={`rounded-xl p-3.5 sm:p-5 border flex flex-col justify-between ${
+                cardValue < 0
+                  ? 'bg-orange-50/50 border-orange-300'
+                  : 'bg-[#E6F3F2]/55 border-[#006A63]/35'
               }`}
             >
-              เหลือใช้จริง · {m}
-            </span>
-            <span
-              className={`inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-heading font-semibold shrink-0 ${
-                effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#0F766E]'
-              }`}
-            >
-              {effectiveRemaining < 0 ? (
-                <>
-                  <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span>ติดลบ</span>
-                </>
-              ) : (
-                <>
-                  <TrendingUp className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                  <span>เหลือ</span>
-                </>
-              )}
-            </span>
-          </div>
-          <div
-            className={`text-lg sm:text-2xl xl:text-3xl font-num font-bold mt-1.5 sm:mt-2 ${
-              effectiveRemaining < 0 ? 'text-orange-700' : 'text-[#0F766E]'
-            }`}
-          >
-            {effectiveRemaining < 0 ? '-฿' : '+฿'}
-            {fmt(Math.abs(effectiveRemaining))}
-          </div>
-          <div className="text-[11px] sm:text-xs font-num text-slate-500 mt-1.5 sm:mt-2 line-clamp-2">
-            {incData.manualActualRemaining !== null
-              ? `ระบุยอดเอง · ในระบบ ฿${fmt(net)}`
-              : `ในมือตอนนี้: ${cashInHandNow < 0 ? '-฿' : '฿'}${fmt(Math.abs(cashInHandNow))}`}
-          </div>
-        </div>
+              <div className="flex items-center justify-between gap-1.5">
+                <span
+                  className={`text-[11px] sm:text-xs font-heading font-semibold truncate ${
+                    cardValue < 0 ? 'text-orange-800' : 'text-[#006A63]'
+                  }`}
+                >
+                  {isPendingDisplay ? `ในมือตอนนี้ · ${m}` : `เหลือใช้จริง · ${m}`}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-heading font-semibold shrink-0 ${
+                    cardValue < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+                  }`}
+                >
+                  {cardValue < 0 ? (
+                    <>
+                      <TrendingDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                      <span>ติดลบ</span>
+                    </>
+                  ) : (
+                    <>
+                      <TrendingUp className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                      <span>เหลือ</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <div
+                className={`text-lg sm:text-2xl xl:text-3xl font-num font-bold mt-1.5 sm:mt-2 ${
+                  cardValue < 0 ? 'text-orange-700' : 'text-[#0F766E]'
+                }`}
+              >
+                {cardValue < 0 ? '-฿' : cardValue > 0 ? '+฿' : '฿'}
+                {fmt(Math.abs(cardValue))}
+              </div>
+              <div className="text-[11px] sm:text-xs font-num text-slate-500 mt-1.5 sm:mt-2 line-clamp-2">
+                {incData.manualActualRemaining !== null
+                  ? `ระบุยอดเอง · ในระบบจบเดือน ฿${fmt(net)}`
+                  : isPendingDisplay
+                  ? `คาดการณ์จบเดือน (รวมรอบที่รอ): ${net < 0 ? '-฿' : '+฿'}${fmt(Math.abs(net))}`
+                  : `ในมือตอนนี้: ${cashInHandNow < 0 ? '-฿' : '฿'}${fmt(Math.abs(cashInHandNow))}`}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Payment Checklist Status */}
         <div className="bg-white rounded-xl p-3.5 sm:p-5 border border-slate-200 flex flex-col justify-between">
@@ -759,6 +780,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         month={m}
         calculatedNet={net}
         calculatedCashInHand={cashInHandNow}
+        pendingSalaryTotal={incData.pendingSalaryTotal}
         unpaidTotal={unpaidTotal}
         manualActualRemaining={incData.manualActualRemaining}
         rolloverFromPrevMonth={incData.rolloverFromPrevMonth}
