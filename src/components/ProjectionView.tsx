@@ -48,6 +48,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
   state,
   onOpenAddMonthModal,
 }) => {
+  const [projSubTab, setProjSubTab] = useState<'forecast' | 'simulator' | 'priority'>('forecast');
   const [horizonMode, setHorizonMode] = useState<'recorded' | '6m' | '12m'>('6m');
   const [extraMonthlyPayoff, setExtraMonthlyPayoff] = useState<number>(1000);
   const [expenseReduction, setExpenseReduction] = useState<number>(0);
@@ -269,46 +270,77 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
 
   const activeMobileRow = forecast.rows[activeMobileMonthIdx] || null;
 
-  const jumpToSection = (sectionId: string) => {
-    if (typeof document === 'undefined') return;
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
   return (
-    <section className="space-y-4 sm:space-y-6">
-      {/* Mobile Quick Section Jump Bar */}
-      <div
-        className="md:hidden grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-xl border border-slate-200"
-        role="navigation"
-        aria-label="ข้ามไปยังส่วนต่างๆ ในหน้าแนวโน้ม"
-      >
-        <button
-          type="button"
-          onClick={() => jumpToSection('proj-forecast')}
-          className="min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-heading font-semibold text-[#006A63] bg-[#E6F3F2] active:scale-[0.98] transition whitespace-nowrap"
+    <section className="space-y-4 sm:space-y-5">
+      {/* Unified Clean Section Switcher */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div
+          className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl"
+          role="tablist"
+          aria-label="หมวดวางแผนแนวโน้มและปลดหนี้"
         >
-          1. คาดการณ์
-        </button>
-        <button
-          type="button"
-          onClick={() => jumpToSection('proj-simulator')}
-          className="min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-heading font-semibold text-slate-700 bg-slate-100 active:scale-[0.98] transition whitespace-nowrap"
-        >
-          2. จำลองปลดหนี้
-        </button>
-        <button
-          type="button"
-          onClick={() => jumpToSection('proj-priority')}
-          className="min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-heading font-semibold text-slate-700 bg-slate-100 active:scale-[0.98] transition whitespace-nowrap"
-        >
-          3. ลำดับปลดหนี้
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={projSubTab === 'forecast'}
+            onClick={() => setProjSubTab('forecast')}
+            className={`min-h-[40px] sm:min-h-0 px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-heading font-semibold whitespace-nowrap transition ${
+              projSubTab === 'forecast'
+                ? 'bg-[#006A63] text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            คาดการณ์รายเดือน
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={projSubTab === 'simulator'}
+            onClick={() => setProjSubTab('simulator')}
+            className={`min-h-[40px] sm:min-h-0 px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-heading font-semibold whitespace-nowrap transition ${
+              projSubTab === 'simulator'
+                ? 'bg-[#006A63] text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            จำลองปลดหนี้เร็วขึ้น
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={projSubTab === 'priority'}
+            onClick={() => setProjSubTab('priority')}
+            className={`min-h-[40px] sm:min-h-0 px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-heading font-semibold whitespace-nowrap transition ${
+              projSubTab === 'priority'
+                ? 'bg-[#006A63] text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`}
+          >
+            ลำดับหนี้ทั้งหมด ({debts.length})
+          </button>
+        </div>
+
+        <div className="hidden sm:flex items-center gap-3 text-xs font-heading text-slate-600">
+          <span>
+            หนี้คงค้างรวม:{' '}
+            <strong className="font-num text-slate-900">
+              ฿{fmtCompact(totalDebtBalance)}
+            </strong>
+          </span>
+          <span aria-hidden="true" className="text-slate-300">
+            ·
+          </span>
+          <span>
+            จ่ายหนี้ต่อเดือน:{' '}
+            <strong className="font-num text-[#006A63]">
+              ฿{fmtCompact(totalDebtMonthlyPayment)}
+            </strong>
+          </span>
+        </div>
       </div>
 
       {/* Section 1: Forecast Summary & Multi-Month Table */}
+      {projSubTab === 'forecast' && (
       <div
         id="proj-forecast"
         className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4 sm:space-y-5 scroll-mt-4"
@@ -1123,8 +1155,10 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
           </table>
         </div>
       </div>
+      )}
 
       {/* Section 2: What-If Debt & Cashflow Simulator */}
+      {projSubTab === 'simulator' && (
       <div
         id="proj-simulator"
         className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200 space-y-4 sm:space-y-5 scroll-mt-4"
@@ -1950,8 +1984,10 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Section 3: Live Dynamic Debt Priority Table */}
+      {projSubTab === 'priority' && (
       <div
         id="proj-priority"
         className="bg-white rounded-xl p-4 sm:p-6 border border-slate-200 scroll-mt-4"
@@ -2283,6 +2319,7 @@ export const ProjectionView: React.FC<ProjectionViewProps> = ({
           </>
         )}
       </div>
+      )}
     </section>
   );
 };

@@ -16,6 +16,8 @@ import {
   DEFAULT_TARGET_PERCENTAGES,
   computeMonthlyCashflowChain,
   getMonthIncome,
+  isValidIsoDate,
+  parseFlexibleDateToIso,
   resolveCreditCards,
   resolveEssentialSubcategory,
   resolveTargetPercentages,
@@ -579,6 +581,7 @@ interface ParsedSettingsTab {
   activeMonth?: string;
   recurringEndMonths: Record<string, string>;
   settledCarryovers: Record<string, Record<string, string>>;
+  expenseDates: Record<string, Record<string, string>>;
   payrollReceiptOverrides: Record<
     string,
     { salary14Received?: boolean | null; salary29Received?: boolean | null }
@@ -597,6 +600,7 @@ function parseSettingsTabRows(
   );
   const recurringEndMonths: Record<string, string> = {};
   const settledCarryovers: Record<string, Record<string, string>> = {};
+  const expenseDates: Record<string, Record<string, string>> = {};
   const payrollReceiptOverrides: Record<
     string,
     { salary14Received?: boolean | null; salary29Received?: boolean | null }
@@ -608,6 +612,9 @@ function parseSettingsTabRows(
       }
       if (exp.settledInMonth && Object.keys(exp.settledInMonth).length > 0) {
         settledCarryovers[`${exp.name}::${exp.category}`] = exp.settledInMonth;
+      }
+      if (exp.dates && Object.keys(exp.dates).length > 0) {
+        expenseDates[`${exp.name}::${exp.category}`] = { ...exp.dates };
       }
     });
     Object.entries(previousState.incomes || {}).forEach(([mon, inc]) => {
@@ -632,6 +639,7 @@ function parseSettingsTabRows(
       targetPercentages: baseTargets,
       recurringEndMonths,
       settledCarryovers,
+      expenseDates,
       payrollReceiptOverrides,
     };
   }
@@ -737,11 +745,36 @@ function parseSettingsTabRows(
     }
   }
 
+  const rawExpenseDates = map.get('expense_dates');
+  if (rawExpenseDates && rawExpenseDates.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawExpenseDates);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.entries(parsed).forEach(([k, v]) => {
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            const cleanDates: Record<string, string> = {};
+            Object.entries(v as Record<string, unknown>).forEach(([mon, iso]) => {
+              if (typeof iso === 'string' && isValidIsoDate(iso.trim())) {
+                cleanDates[mon] = iso.trim();
+              }
+            });
+            if (Object.keys(cleanDates).length > 0) {
+              expenseDates[k] = cleanDates;
+            }
+          }
+        });
+      }
+    } catch {
+      // Keep previous expenseDates if malformed
+    }
+  }
+
   return {
     targetPercentages,
     activeMonth,
     recurringEndMonths,
     settledCarryovers,
+    expenseDates,
     payrollReceiptOverrides,
   };
 }
@@ -936,10 +969,20 @@ export function parseGoogleSheetsToBudget(
     const settled =
       parsedSettings.settledCarryovers[`${exp.name}::${exp.category}`] ||
       parsedSettings.settledCarryovers[exp.name];
+    const savedDates =
+      parsedSettings.expenseDates[`${exp.name}::${exp.category}`] ||
+      parsedSettings.expenseDates[exp.name];
+    const mergedDates =
+      savedDates || exp.dates
+        ? { ...(exp.dates || {}), ...(savedDates || {}) }
+        : undefined;
     return {
       ...exp,
       ...(endMon && !exp.recurringEndMonth ? { recurringEndMonth: endMon } : {}),
       ...(settled ? { settledInMonth: settled } : {}),
+      ...(mergedDates && Object.keys(mergedDates).length > 0
+        ? { dates: mergedDates }
+        : {}),
     };
   });
   Object.entries(parsedSettings.payrollReceiptOverrides).forEach(([mon, ov]) => {
@@ -1266,12 +1309,22 @@ function parseTransactionLogFormat(
         ? isTruthyPaid(row[statusCol])
         : false;
 
+    const parsedRowIsoDate = rawDateOrMonth
+      ? parseFlexibleDateToIso(rawDateOrMonth, monthLabel)
+      : null;
+
     const mapKey = `${rawName}::${category}`;
     const existing = expenseMap.get(mapKey);
     if (existing) {
       existing.amounts[monthLabel] =
         (existing.amounts[monthLabel] || 0) + Math.abs(amount);
       existing.paid[monthLabel] = existing.paid[monthLabel] || isPaid;
+      if (parsedRowIsoDate) {
+        existing.dates = {
+          ...(existing.dates || {}),
+          [monthLabel]: parsedRowIsoDate,
+        };
+      }
     } else {
       expenseMap.set(mapKey, {
         id: nextId++,
@@ -1280,6 +1333,7 @@ function parseTransactionLogFormat(
         category,
         amounts: { [monthLabel]: Math.abs(amount) },
         paid: { [monthLabel]: isPaid },
+        ...(parsedRowIsoDate ? { dates: { [monthLabel]: parsedRowIsoDate } } : {}),
       });
     }
   });
@@ -1601,12 +1655,24 @@ export async function writeBudgetStateToTabs(
       );
       const recurringEndMap: Record<string, string> = {};
       const settledCarryoversMap: Record<string, Record<string, string>> = {};
+      const expenseDatesMap: Record<string, Record<string, string>> = {};
       state.expenses.forEach((exp) => {
         if (exp.recurringEndMonth) {
           recurringEndMap[exp.name] = exp.recurringEndMonth;
         }
         if (exp.settledInMonth && Object.keys(exp.settledInMonth).length > 0) {
           settledCarryoversMap[`${exp.name}::${exp.category}`] = exp.settledInMonth;
+        }
+        if (exp.dates) {
+          const validDates: Record<string, string> = {};
+          Object.entries(exp.dates).forEach(([mon, d]) => {
+            if (typeof d === 'string' && isValidIsoDate(d)) {
+              validDates[mon] = d;
+            }
+          });
+          if (Object.keys(validDates).length > 0) {
+            expenseDatesMap[`${exp.name}::${exp.category}`] = validDates;
+          }
         }
       });
       const payrollOverridesMap: Record<
@@ -1641,6 +1707,11 @@ export async function writeBudgetStateToTabs(
           'settled_carryovers',
           'ประวัติชำระรายการค้างจ่ายข้ามเดือน (JSON)',
           JSON.stringify(settledCarryoversMap),
+        ],
+        [
+          'expense_dates',
+          'วันที่บันทึกรายจ่ายแต่ละเดือน (JSON)',
+          JSON.stringify(expenseDatesMap),
         ],
         [
           'payroll_receipt_overrides',

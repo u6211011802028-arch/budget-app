@@ -1365,10 +1365,10 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 sm:mb-5">
           <div>
             <h1 className="text-lg sm:text-xl font-heading font-bold text-slate-900">
-              บัตรเครดิตและระยะเวลาปลดหนี้ ({cards.length} บัตร)
+              บัตรเครดิตของฉัน ({cards.length} ใบ)
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              เชื่อมโยงยอดจ่ายเดือน {m} · บันทึกรายการผ่อน 0% แยกแต่ละบัตร · บัตร 1–3 ใช้วงเงินร่วมกัน
+              ยอดจ่ายเดือน {m} และรายการผ่อน 0% (บัตร 1–3 ใช้วงเงินร่วมกัน)
             </p>
           </div>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -1462,7 +1462,7 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           <div className="flex items-center gap-2 text-slate-700 font-heading font-medium">
             <Link2 className="w-3.5 h-3.5 text-[#006A63] shrink-0" />
             <span>
-              วงเงินร่วม บัตร 1–3 (บัตรบรูการ์ด + บัตรกสิกร1 + บัตรกสิกร2):
+              วงเงินร่วม บัตร 1–3 (บรูการ์ด + กสิกร 1 + กสิกร 2):
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-num text-slate-700">
@@ -1521,52 +1521,38 @@ export const CreditCardsView: React.FC<CreditCardsViewProps> = ({
           <button
             type="button"
             onClick={() => setCardSectionTab('cards')}
-            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center transition ${
+            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center whitespace-nowrap transition ${
               cardSectionTab === 'cards'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="sm:hidden">รายการบัตร ({cards.length})</span>
-            <span className="hidden sm:inline">
-              รายการบัตร {cards.length} ใบ &amp; ผ่อน 0%
-            </span>
+            บัตรของฉัน ({cards.length})
           </button>
           <button
             type="button"
             onClick={() => setCardSectionTab('allocator')}
-            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center transition ${
+            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center whitespace-nowrap transition ${
               cardSectionTab === 'allocator'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="sm:hidden">
-              แบ่งจ่าย &amp; ขั้นต่ำ
-              {allocationPlan.minimumPayingCount > 0
-                ? ` (${allocationPlan.minimumPayingCount})`
-                : ''}
-            </span>
-            <span className="hidden sm:inline">
-              แบ่งเงินจ่าย &amp; แนะนำเหนือขั้นต่ำ
-              {allocationPlan.minimumPayingCount > 0
-                ? ` (${allocationPlan.minimumPayingCount} ขั้นต่ำ)`
-                : ''}
-            </span>
+            ช่วยจัดงบจ่ายบัตร
+            {allocationPlan.minimumPayingCount > 0
+              ? ` (${allocationPlan.minimumPayingCount})`
+              : ''}
           </button>
           <button
             type="button"
             onClick={() => setCardSectionTab('analytics')}
-            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center transition ${
+            className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-heading font-semibold rounded-lg text-center whitespace-nowrap transition ${
               cardSectionTab === 'analytics'
                 ? 'bg-[#006A63] text-white'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <span className="sm:hidden">เปรียบเทียบ &amp; หนี้</span>
-            <span className="hidden sm:inline">
-              เปรียบเทียบ &amp; ตารางปลดหนี้
-            </span>
+            ลำดับปิดหนี้
           </button>
         </div>
       </div>

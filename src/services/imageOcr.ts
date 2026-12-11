@@ -2,6 +2,7 @@ import { BudgetCategory, EssentialSubcategory, ExpenseItem } from '../types/budg
 import {
   THAI_MONTHS_SHORT,
   detectEssentialSubcategory,
+  parseFlexibleDateToIso,
   parseThaiMonthIndex,
 } from '../data/defaultBudget';
 
@@ -40,6 +41,7 @@ export interface PaymentSlipExtractionResult {
   memo: string;
   bankOrWallet: string;
   dateText: string;
+  isoDate?: string;
   detectedMonth: string;
   note: string;
   suggestedCategory: BudgetCategory;
@@ -1489,6 +1491,7 @@ export function parsePaymentSlipFromOcrText(
     memo,
     bankOrWallet,
     dateText,
+    isoDate: parseFlexibleDateToIso(dateText, detectedMonth) || undefined,
     detectedMonth,
     note: noteParts.join(' · ') || 'บันทึกจากสลิป',
     suggestedCategory: inferred.suggestedCategory,
@@ -1644,14 +1647,17 @@ export async function extractPaymentSlipSmart(
         progress: 100,
         message: 'อ่านสลิปสำเร็จ',
       });
+      const detectedMon = String(d.detectedMonth || '').trim() || context.activeMonth;
+      const dateStr = String(d.dateText || '').trim();
       return {
         amount: Math.max(0, Math.round((Number(d.amount) || 0) * 100) / 100),
         suggestedName: String(d.suggestedName || '').trim() || inferred.suggestedName,
         recipientName: String(d.recipientName || '').trim(),
         memo: String(d.memo || '').trim(),
         bankOrWallet: String(d.bankOrWallet || '').trim(),
-        dateText: String(d.dateText || '').trim(),
-        detectedMonth: String(d.detectedMonth || '').trim() || context.activeMonth,
+        dateText: dateStr,
+        isoDate: parseFlexibleDateToIso(dateStr, detectedMon) || undefined,
+        detectedMonth: detectedMon,
         note: noteParts.join(' · ') || 'บันทึกจากสลิป',
         suggestedCategory: d.suggestedCategory || inferred.suggestedCategory,
         suggestedSubCategory: d.suggestedSubCategory || inferred.suggestedSubCategory,

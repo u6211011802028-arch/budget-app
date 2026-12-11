@@ -20,7 +20,10 @@ import {
   findSimilarExistingExpenses,
   fmt,
   getAutocompleteExpenseSuggestions,
+  getThaiMonthLabelFromIsoDate,
+  getTodayIsoDate,
   isFuelExpenseInput,
+  isValidIsoDate,
   recordExpenseNameHistory,
   resolveBlueCardTargetMonth,
   resolveEssentialSubcategory,
@@ -54,6 +57,7 @@ interface AddExpenseModalProps {
     paid: boolean;
     chargeToBlueCard?: boolean;
     targetMonth?: string;
+    expenseDate?: string;
   }) => void;
 }
 
@@ -70,6 +74,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const slipFileInputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
+  const [expenseDate, setExpenseDate] = useState<string>(() => getTodayIsoDate());
   const [note, setNote] = useState('');
   const [category, setCategory] = useState<BudgetCategory>('ค่าใช้จ่ายจำเป็น (40%)');
   const [subCategory, setSubCategory] = useState<EssentialSubcategory>('จำเป็นอื่นๆ');
@@ -162,6 +167,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     if (isOpen) {
       setName('');
       setAmount('');
+      setExpenseDate(getTodayIsoDate());
       setNote('');
       setCategory('ค่าใช้จ่ายจำเป็น (40%)');
       setSubCategory('จำเป็นอื่นๆ');
@@ -255,8 +261,14 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       if (!subCategoryManual && result.suggestedSubCategory) {
         setSubCategory(result.suggestedSubCategory);
       }
-      if (result.detectedMonth) {
-        setSingleTargetMonth(result.detectedMonth);
+      if (result.isoDate && isValidIsoDate(result.isoDate)) {
+        setExpenseDate(result.isoDate);
+      }
+      const detectedMon =
+        result.detectedMonth ||
+        (result.isoDate ? getThaiMonthLabelFromIsoDate(result.isoDate) : null);
+      if (detectedMon) {
+        setSingleTargetMonth(detectedMon);
       }
       setPaid(result.isPaidDefault);
     } catch (err: unknown) {
@@ -395,6 +407,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       paid: shouldChargeBlueCard ? false : paid,
       chargeToBlueCard: shouldChargeBlueCard,
       targetMonth: recurring ? effectiveStartMonth : singleTargetMonth || activeMonth,
+      expenseDate: isValidIsoDate(expenseDate) ? expenseDate : undefined,
     });
     onClose();
   };
@@ -710,12 +723,16 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
+              <label
+                htmlFor="add-expense-amount"
+                className="block text-xs font-heading font-medium text-slate-600 mb-1"
+              >
                 {recurring && recurringMode === 'split'
                   ? 'ยอดรวมทั้งหมดที่ผ่อน (บาท) *'
                   : 'จำนวนเงิน (บาท) *'}
               </label>
               <input
+                id="add-expense-amount"
                 type="number"
                 inputMode="decimal"
                 step="0.01"
@@ -728,17 +745,64 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
-                วันครบกำหนด / หมายเหตุ
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="add-expense-date"
+                  className="block text-xs font-heading font-medium text-slate-600"
+                >
+                  วันที่
+                </label>
+                {expenseDate !== getTodayIsoDate() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = getTodayIsoDate();
+                      setExpenseDate(today);
+                      if (!recurring) {
+                        const todayMon = getThaiMonthLabelFromIsoDate(today);
+                        if (todayMon) setSingleTargetMonth(todayMon);
+                      }
+                    }}
+                    className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                  >
+                    ใช้วันนี้
+                  </button>
+                )}
+              </div>
               <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="เช่น วันที่ 25"
-                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
+                id="add-expense-date"
+                type="date"
+                value={expenseDate}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setExpenseDate(nextDate);
+                  if (!recurring && isValidIsoDate(nextDate)) {
+                    const inferredMonth = getThaiMonthLabelFromIsoDate(nextDate);
+                    if (inferredMonth) {
+                      setSingleTargetMonth(inferredMonth);
+                    }
+                  }
+                }}
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-num bg-white focus:outline-none focus:border-[#006A63]"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="add-expense-note"
+              className="block text-xs font-heading font-medium text-slate-600 mb-1"
+            >
+              วันครบกำหนด / หมายเหตุ
+            </label>
+            <input
+              id="add-expense-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="เช่น จ่ายสิ้นเดือน หรือรายละเอียดเพิ่มเติม"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
+            />
           </div>
 
           <div>
@@ -1010,7 +1074,9 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 htmlFor="add-expense-single-month"
                 className="block text-xs font-heading font-medium text-slate-600 mb-1"
               >
-                บันทึกลงเดือน (ตรวจพบจากวันที่สลิป)
+                {slipResult
+                  ? 'บันทึกลงเดือน (ตรวจพบจากวันที่สลิป)'
+                  : 'บันทึกลงเดือน (ตามวันที่ที่เลือก)'}
               </label>
               <select
                 id="add-expense-single-month"
@@ -1375,6 +1441,7 @@ interface EditExpenseModalProps {
     recurringEndMonth?: string;
     sourceMonth?: string;
     isCarryOver?: boolean;
+    expenseDate?: string;
   } | null;
   onClose: () => void;
   onRenameExistingExpense?: (expenseIds: number[], newName: string) => void;
@@ -1392,6 +1459,7 @@ interface EditExpenseModalProps {
     recurringMonths: number;
     transferToBlueCard?: boolean;
     targetMonth?: string;
+    expenseDate?: string;
   }) => void;
 }
 
@@ -1407,6 +1475,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
+  const [expenseDate, setExpenseDate] = useState('');
   const [note, setNote] = useState('');
   const [category, setCategory] = useState<BudgetCategory>('ค่าใช้จ่ายจำเป็น (40%)');
   const [subCategory, setSubCategory] = useState<EssentialSubcategory>('จำเป็นอื่นๆ');
@@ -1495,6 +1564,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
     if (isOpen && expense) {
       setName(expense.name);
       setAmount(String(expense.amount));
+      setExpenseDate(expense.expenseDate || '');
       setNote(expense.note === '-' ? '' : expense.note);
       const normalizedCat: BudgetCategory =
         expense.category === 'สร้างความมั่งคั่ง (30%)'
@@ -1635,6 +1705,7 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
         !expense.isCarryOver && applyFutureMonths ? effectiveMonths : 1,
       transferToBlueCard: shouldTransferBlueCard,
       targetMonth: expense.sourceMonth || activeMonth,
+      expenseDate: isValidIsoDate(expenseDate) ? expenseDate : undefined,
     });
     onClose();
   };
@@ -1806,12 +1877,16 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
+              <label
+                htmlFor="edit-expense-amount"
+                className="block text-xs font-heading font-medium text-slate-600 mb-1"
+              >
                 {applyFutureMonths && recurringMode === 'split'
                   ? 'ยอดรวมทั้งหมดที่ผ่อน (บาท) *'
                   : 'จำนวนเงิน (บาท) *'}
               </label>
               <input
+                id="edit-expense-amount"
                 type="number"
                 inputMode="decimal"
                 step="0.01"
@@ -1823,17 +1898,59 @@ export const EditExpenseModal: React.FC<EditExpenseModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-heading font-medium text-slate-600 mb-1">
-                วันครบกำหนด / หมายเหตุ
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="edit-expense-date"
+                  className="block text-xs font-heading font-medium text-slate-600"
+                >
+                  วันที่
+                </label>
+                <div className="flex items-center gap-2">
+                  {expenseDate !== getTodayIsoDate() && (
+                    <button
+                      type="button"
+                      onClick={() => setExpenseDate(getTodayIsoDate())}
+                      className="text-[11px] font-heading font-medium text-[#006A63] hover:underline"
+                    >
+                      ใช้วันนี้
+                    </button>
+                  )}
+                  {expenseDate && (
+                    <button
+                      type="button"
+                      onClick={() => setExpenseDate('')}
+                      className="text-[11px] font-heading text-slate-400 hover:text-rose-600"
+                    >
+                      ล้าง
+                    </button>
+                  )}
+                </div>
+              </div>
               <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="เช่น วันที่ 25"
-                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
+                id="edit-expense-date"
+                type="date"
+                value={expenseDate}
+                onChange={(e) => setExpenseDate(e.target.value)}
+                className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm font-num bg-white focus:outline-none focus:border-[#006A63]"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="edit-expense-note"
+              className="block text-xs font-heading font-medium text-slate-600 mb-1"
+            >
+              วันครบกำหนด / หมายเหตุ
+            </label>
+            <input
+              id="edit-expense-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="เช่น วันที่ 25"
+              className="w-full min-h-[42px] sm:min-h-0 border border-slate-300 rounded-lg px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-[#006A63]"
+            />
           </div>
 
           <div>

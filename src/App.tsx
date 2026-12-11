@@ -31,6 +31,7 @@ import {
   STORAGE_KEY,
   appendBlueCardFuelNote,
   buildFutureMonthSequence,
+  buildIsoDateForMonth,
   computeAllCreditCardMetrics,
   ensureUpToCurrentCalendarMonth,
   findLinkedCreditCardExpense,
@@ -42,6 +43,7 @@ import {
   getMonthIncome,
   isBlueCardExpenseName,
   isFuelExpenseInput,
+  isValidIsoDate,
   resolveBlueCardTargetMonth,
   resolveCreditCards,
   sanitizeInstallments,
@@ -237,6 +239,8 @@ function ensureFutureMonthsInState(
     ...exp,
     amounts: { ...exp.amounts },
     paid: { ...exp.paid },
+    ...(exp.dates ? { dates: { ...exp.dates } } : {}),
+    ...(exp.settledInMonth ? { settledInMonth: { ...exp.settledInMonth } } : {}),
   }));
 
   requiredMonths.forEach((targetMon) => {
@@ -1967,6 +1971,7 @@ export default function App() {
     recurringMonths: number;
     transferToBlueCard?: boolean;
     targetMonth?: string;
+    expenseDate?: string;
   }) => {
     if (data.transferToBlueCard) {
       const baseMon = data.applyFutureMonths
@@ -2130,6 +2135,42 @@ export default function App() {
         } else if (!data.paid && nextSettled[editMon]) {
           delete nextSettled[editMon];
         }
+        const nextDates = { ...(exp.dates || {}) };
+        const cleanDate =
+          data.expenseDate && isValidIsoDate(data.expenseDate)
+            ? data.expenseDate
+            : undefined;
+        if (data.applyFutureMonths) {
+          const dayFromDate = cleanDate ? Number(cleanDate.slice(8, 10)) : NaN;
+          prev.months.forEach((mon, idx) => {
+            if (idx >= rangeStartIdx && (nextAmounts[mon] || 0) > 0) {
+              if (mon === editMon) {
+                if (cleanDate) nextDates[mon] = cleanDate;
+                else delete nextDates[mon];
+              } else if (cleanDate && Number.isFinite(dayFromDate)) {
+                nextDates[mon] =
+                  buildIsoDateForMonth(mon, dayFromDate) || cleanDate;
+              }
+            }
+          });
+          if (data.recurringEndMonth && endIdxInSeq >= 0) {
+            futureSeq.forEach((item, idx) => {
+              if (
+                !item.isExisting &&
+                idx <= endIdxInSeq &&
+                cleanDate &&
+                Number.isFinite(dayFromDate)
+              ) {
+                nextDates[item.month] =
+                  buildIsoDateForMonth(item.month, dayFromDate) || cleanDate;
+              }
+            });
+          }
+        } else if (cleanDate) {
+          nextDates[editMon] = cleanDate;
+        } else {
+          delete nextDates[editMon];
+        }
         return {
           ...exp,
           name: data.name,
@@ -2141,6 +2182,7 @@ export default function App() {
               : undefined,
           amounts: nextAmounts,
           paid: { ...exp.paid, [editMon]: data.paid },
+          dates: Object.keys(nextDates).length > 0 ? nextDates : undefined,
           settledInMonth:
             Object.keys(nextSettled).length > 0 ? nextSettled : undefined,
           recurringEndMonth: data.applyFutureMonths
@@ -2192,6 +2234,35 @@ export default function App() {
             }
           : exp
       );
+      return {
+        ...prev,
+        expenses: updatedExpenses,
+      };
+    });
+  };
+
+  const handleQuickUpdateExpenseDate = (
+    expenseId: number,
+    nextDate: string | null,
+    sourceMonth?: string
+  ) => {
+    const cleanDate =
+      nextDate && isValidIsoDate(nextDate) ? nextDate : null;
+    setBudgetWithManualSync((prev) => {
+      const m = sourceMonth || prev.activeMonth;
+      const updatedExpenses = prev.expenses.map((exp) => {
+        if (exp.id !== expenseId) return exp;
+        const nextDates = { ...(exp.dates || {}) };
+        if (cleanDate) {
+          nextDates[m] = cleanDate;
+        } else {
+          delete nextDates[m];
+        }
+        return {
+          ...exp,
+          dates: Object.keys(nextDates).length > 0 ? nextDates : undefined,
+        };
+      });
       return {
         ...prev,
         expenses: updatedExpenses,
@@ -2256,6 +2327,7 @@ export default function App() {
     paid: boolean;
     chargeToBlueCard?: boolean;
     targetMonth?: string;
+    expenseDate?: string;
   }) => {
     if (data.chargeToBlueCard) {
       const baseMon = data.recurring
@@ -2368,6 +2440,29 @@ export default function App() {
       const nextId =
         prev.expenses.reduce((max, item) => Math.max(max, item.id), 0) + 1;
 
+      const cleanDate =
+        data.expenseDate && isValidIsoDate(data.expenseDate)
+          ? data.expenseDate
+          : undefined;
+      const datesMap: Record<string, string> = {};
+      if (cleanDate) {
+        if (!data.recurring) {
+          datesMap[singleTargetMon] = cleanDate;
+        } else {
+          const dayNum = Number(cleanDate.slice(8, 10));
+          Object.entries(amounts).forEach(([mon, amt]) => {
+            if ((Number(amt) || 0) > 0) {
+              datesMap[mon] =
+                mon === startMonth
+                  ? cleanDate
+                  : (Number.isFinite(dayNum) &&
+                      buildIsoDateForMonth(mon, dayNum)) ||
+                    cleanDate;
+            }
+          });
+        }
+      }
+
       const nextExpenses = [
         ...prev.expenses,
         {
@@ -2381,6 +2476,7 @@ export default function App() {
               : undefined,
           amounts,
           paid: { [startMonth]: data.paid },
+          ...(Object.keys(datesMap).length > 0 ? { dates: datesMap } : {}),
           recurringEndMonth:
             data.recurring && data.recurringEndMonth
               ? data.recurringEndMonth
@@ -2824,7 +2920,7 @@ export default function App() {
                   : 'border-transparent text-teal-100 hover:text-white'
               }`}
             >
-              แดชบอร์ดภาพรวม
+              ภาพรวม
             </button>
             <button
               type="button"
@@ -2835,7 +2931,7 @@ export default function App() {
                   : 'border-transparent text-teal-100 hover:text-white'
               }`}
             >
-              รายการรับ-จ่าย
+              รายรับ-รายจ่าย
             </button>
             <button
               type="button"
@@ -2846,7 +2942,7 @@ export default function App() {
                   : 'border-transparent text-teal-100 hover:text-white'
               }`}
             >
-              บัตรเครดิต ({resolveCreditCards(state.creditCards).length} ใบ)
+              บัตรเครดิต
             </button>
             <button
               type="button"
@@ -2857,7 +2953,7 @@ export default function App() {
                   : 'border-transparent text-teal-100 hover:text-white'
               }`}
             >
-              แนวโน้มและปลดหนี้
+              วางแผนหนี้
             </button>
           </nav>
 
@@ -3321,6 +3417,14 @@ export default function App() {
             state={state}
             onTogglePaid={handleTogglePaid}
             onOpenIncomeModal={() => setIsIncomeModalOpen(true)}
+            onOpenExpenseModal={() => {
+              setIsExpenseSlipFocus(false);
+              setIsExpenseModalOpen(true);
+            }}
+            onOpenSlipModal={() => {
+              setIsExpenseSlipFocus(true);
+              setIsExpenseModalOpen(true);
+            }}
             onSwitchToTransactions={() => handleTabChange('transactions')}
             onSwitchToCards={() => handleTabChange('cards')}
             onUpdateTargetPercentages={handleUpdateTargetPercentages}
@@ -3342,6 +3446,7 @@ export default function App() {
             onDeleteExtraIncome={handleDeleteExtraIncome}
             onTogglePaid={handleTogglePaid}
             onQuickUpdateExpenseAmount={handleQuickUpdateExpenseAmount}
+            onQuickUpdateExpenseDate={handleQuickUpdateExpenseDate}
             onEditExpense={(item) => setEditingExpense(item)}
             onRenameExpenses={handleRenameExpenses}
             onRequestDeleteExpense={(id, name, sourceMonth) =>
@@ -3530,7 +3635,7 @@ export default function App() {
           }`}
         >
           <CreditCard className="w-4 h-4 shrink-0" />
-          <span>บัตร {resolveCreditCards(state.creditCards).length} ใบ</span>
+          <span>บัตร</span>
         </button>
 
         <button
@@ -3543,7 +3648,7 @@ export default function App() {
           }`}
         >
           <TrendingUp className="w-4 h-4 shrink-0" />
-          <span>แนวโน้ม</span>
+          <span>วางแผนหนี้</span>
         </button>
       </nav>
     </div>

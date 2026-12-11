@@ -896,6 +896,114 @@ export function formatThaiMonthFromIndex(idx: number): string {
   return `${THAI_MONTHS_SHORT[mIdx]} ${shortYr}`;
 }
 
+export function getTodayIsoDate(now: Date = new Date()): string {
+  const yr = now.getFullYear();
+  const mon = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${yr}-${mon}-${day}`;
+}
+
+export function isValidIsoDate(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val.trim());
+  if (!m) return false;
+  const yr = Number(m[1]);
+  const mon = Number(m[2]);
+  const day = Number(m[3]);
+  if (mon < 1 || mon > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(yr, mon - 1, day);
+  return dt.getFullYear() === yr && dt.getMonth() === mon - 1 && dt.getDate() === day;
+}
+
+export function getThaiMonthLabelFromIsoDate(isoDate: string): string | null {
+  if (!isValidIsoDate(isoDate)) return null;
+  const [yrStr, monStr] = isoDate.trim().split('-');
+  const yr = Number(yrStr);
+  const mIdx = Number(monStr) - 1;
+  const beShort = String((yr + 543) % 100).padStart(2, '0');
+  return `${THAI_MONTHS_SHORT[mIdx]} ${beShort}`;
+}
+
+export function buildIsoDateForMonth(monthLabel: string, dayOfMonth: number): string | null {
+  const idx = parseThaiMonthIndex(monthLabel);
+  if (idx === null) return null;
+  const mIdx = ((idx % 12) + 12) % 12;
+  const beYear = Math.floor(idx / 12);
+  const adYear = beYear - 543;
+  const maxDay = new Date(adYear, mIdx + 1, 0).getDate();
+  const safeDay = Math.min(maxDay, Math.max(1, Math.round(dayOfMonth) || 1));
+  return `${adYear}-${String(mIdx + 1).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
+export function formatThaiShortDate(isoDate?: string | null): string {
+  if (!isValidIsoDate(isoDate)) return '';
+  const [yrStr, monStr, dayStr] = isoDate.trim().split('-');
+  const yr = Number(yrStr);
+  const mIdx = Number(monStr) - 1;
+  const day = Number(dayStr);
+  const beShort = String((yr + 543) % 100).padStart(2, '0');
+  return `${day} ${THAI_MONTHS_SHORT[mIdx]} ${beShort}`;
+}
+
+export function parseFlexibleDateToIso(raw: string, fallbackMonth?: string): string | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+
+  const isoMatch = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(s);
+  if (isoMatch) {
+    let yr = Number(isoMatch[1]);
+    if (yr >= 2400) yr -= 543;
+    const candidate = `${yr}-${String(Number(isoMatch[2])).padStart(2, '0')}-${String(Number(isoMatch[3])).padStart(2, '0')}`;
+    if (isValidIsoDate(candidate)) return candidate;
+  }
+
+  const slashMatch = /(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/.exec(s);
+  if (slashMatch) {
+    const day = Number(slashMatch[1]);
+    const mon = Number(slashMatch[2]);
+    let yr = Number(slashMatch[3]);
+    if (yr >= 2400) yr -= 543;
+    else if (yr < 100) yr = yr >= 50 ? 2500 + yr - 543 : 2000 + yr;
+    const candidate = `${yr}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (isValidIsoDate(candidate)) return candidate;
+  }
+
+  const thaiFull = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+  ];
+  const thaiShortNoDot = THAI_MONTHS_SHORT.map((m) => m.replace(/\./g, ''));
+  const engShort = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+  const textDateMatch = /(\d{1,2})\s+([ก-ฮA-Za-z.]+)(?:\s+(\d{2,4}))?/i.exec(s);
+  if (textDateMatch) {
+    const day = Number(textDateMatch[1]);
+    const tok = textDateMatch[2].toLowerCase().trim();
+    let mIdx = THAI_MONTHS_SHORT.findIndex((m) => m.toLowerCase() === tok);
+    if (mIdx < 0) mIdx = thaiShortNoDot.findIndex((m) => m === tok.replace(/\./g, ''));
+    if (mIdx < 0) mIdx = thaiFull.findIndex((m) => m === tok);
+    if (mIdx < 0) mIdx = engShort.findIndex((m) => tok.startsWith(m));
+    if (mIdx >= 0) {
+      let adYr: number;
+      if (textDateMatch[3]) {
+        const rawYr = Number(textDateMatch[3]);
+        if (rawYr >= 2400) adYr = rawYr - 543;
+        else if (rawYr >= 1900) adYr = rawYr;
+        else adYr = rawYr >= 50 ? 2500 + rawYr - 543 : 2000 + rawYr;
+      } else if (fallbackMonth) {
+        const fbIdx = parseThaiMonthIndex(fallbackMonth);
+        adYr = fbIdx !== null ? Math.floor(fbIdx / 12) - 543 : new Date().getFullYear();
+      } else {
+        adYr = new Date().getFullYear();
+      }
+      const candidate = `${adYr}-${String(mIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      if (isValidIsoDate(candidate)) return candidate;
+    }
+  }
+
+  return null;
+}
+
 export interface AutoMonthSyncResult {
   state: BudgetState;
   didAutoAdvance: boolean;
@@ -927,6 +1035,7 @@ export function ensureUpToCurrentCalendarMonth(
     ...exp,
     amounts: { ...exp.amounts },
     paid: { ...exp.paid },
+    ...(exp.dates ? { dates: { ...exp.dates } } : {}),
   }));
   const createdMonths: string[] = [];
 
@@ -1349,6 +1458,8 @@ export function getMonthExpenses(
       ...exp,
       amount: Number(exp.amounts?.[month]) || 0,
       isPaid: !!(exp.paid && exp.paid[month]),
+      expenseDate:
+        exp.dates && isValidIsoDate(exp.dates[month]) ? exp.dates[month] : undefined,
       sourceMonth: month,
       isCarryOver: false,
       carryOverKey: `${exp.id}::${month}`,
@@ -1373,6 +1484,10 @@ export function getMonthExpenses(
       if (prevAmt <= 0) return;
       const isPaidInPrev = !!(exp.paid && exp.paid[prevMon]);
       const settledTarget = exp.settledInMonth?.[prevMon];
+      const prevDate =
+        exp.dates && isValidIsoDate(exp.dates[prevMon])
+          ? exp.dates[prevMon]
+          : undefined;
 
       if (!isPaidInPrev) {
         if (prevIdx === immediatePrevIdx) {
@@ -1380,6 +1495,7 @@ export function getMonthExpenses(
             ...exp,
             amount: prevAmt,
             isPaid: false,
+            expenseDate: prevDate,
             sourceMonth: prevMon,
             isCarryOver: true,
             carryOverKey: `${exp.id}::${prevMon}`,
@@ -1390,6 +1506,7 @@ export function getMonthExpenses(
           ...exp,
           amount: prevAmt,
           isPaid: true,
+          expenseDate: prevDate,
           sourceMonth: prevMon,
           isCarryOver: true,
           carryOverKey: `${exp.id}::${prevMon}`,

@@ -37,6 +37,7 @@ export interface ExpenseItem {
   subCategory?: EssentialSubcategory;
   amounts: Record<string, number>;
   paid: Record<string, boolean>;
+  dates?: Record<string, string>;
   recurringEndMonth?: string;
   settledInMonth?: Record<string, string>;
 }
@@ -191,6 +192,7 @@ export interface BudgetState {
 export interface MonthExpenseView extends ExpenseItem {
   amount: number;
   isPaid: boolean;
+  expenseDate?: string;
   sourceMonth?: string;
   isCarryOver?: boolean;
   carryOverKey?: string;
